@@ -248,3 +248,98 @@ func TestCurlCanWriteResponseToSandboxFile(t *testing.T) {
 		t.Fatalf("Stdout = %q, want %q", got, want)
 	}
 }
+
+func TestCurlDataAtFileAndStdin(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_, _ = w.Write(body)
+	}))
+	defer server.Close()
+
+	cases := []struct {
+		name   string
+		script string
+		stdin  string
+		want   string
+	}{
+		{
+			name:   "data at file strips CR/LF",
+			script: "printf 'line1\\r\\nline2\\n' > /tmp/curl-body.txt\ncurl -s -d @/tmp/curl-body.txt " + server.URL + "\n",
+			want:   "line1line2",
+		},
+		{
+			name:   "data-binary at file preserves bytes",
+			script: "printf 'line1\\r\\nline2\\n' > /tmp/curl-body.txt\ncurl -s --data-binary @/tmp/curl-body.txt " + server.URL + "\n",
+			want:   "line1\r\nline2\n",
+		},
+		{
+			name:   "data-raw keeps literal at",
+			script: "curl -s --data-raw @/tmp/curl-body.txt " + server.URL + "\n",
+			want:   "@/tmp/curl-body.txt",
+		},
+		{
+			name:   "data at dash reads stdin and strips newlines",
+			script: "curl -s -d @- " + server.URL + "\n",
+			stdin:  "stdin\nbody\n",
+			want:   "stdinbody",
+		},
+		{
+			name:   "data-binary at dash preserves stdin bytes",
+			script: "curl -s --data-binary @- " + server.URL + "\n",
+			stdin:  "stdin\nbody\n",
+			want:   "stdin\nbody\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := newRuntime(t, &Config{
+				Network: &NetworkConfig{
+					AllowedURLPrefixes: []string{server.URL},
+					AllowedMethods:     []Method{MethodGet, MethodHead, MethodPost},
+					DenyPrivateRanges:  false,
+				},
+			})
+			req := &ExecutionRequest{Script: tc.script}
+			if tc.stdin != "" {
+				req.Stdin = strings.NewReader(tc.stdin)
+			}
+			result, err := rt.Run(context.Background(), req)
+			if err != nil {
+				t.Fatalf("Run() error = %v", err)
+			}
+			if result.ExitCode != 0 {
+				t.Fatalf("ExitCode = %d, want 0; stderr=%q", result.ExitCode, result.Stderr)
+			}
+			if got := result.Stdout; got != tc.want {
+				t.Fatalf("body = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCurlDataAtMissingFileFails(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("unexpected"))
+	}))
+	defer server.Close()
+
+	rt := newRuntime(t, &Config{
+		Network: &NetworkConfig{
+			AllowedURLPrefixes: []string{server.URL},
+			AllowedMethods:     []Method{MethodGet, MethodHead, MethodPost},
+			DenyPrivateRanges:  false,
+		},
+	})
+
+	result, err := rt.Run(context.Background(), &ExecutionRequest{
+		Script: "curl -s -d @/tmp/no-such-curl-file " + server.URL + "\n",
+	})
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if result.ExitCode == 0 {
+		t.Fatalf("ExitCode = 0, want non-zero; stdout=%q", result.Stdout)
+	}
+}

@@ -30,6 +30,7 @@ type curlOptions struct {
 	data            string
 	hasData         bool
 	dataBinary      bool
+	dataRaw         bool
 	formFields      []curlFormField
 	user            string
 	uploadFile      string
@@ -481,9 +482,14 @@ func parseCurlMatches(matches *ParsedCommand) (*curlOptions, error) {
 			opts.method = value
 		case "header":
 			parseCurlHeader(opts.headers, value)
-		case "data", "data-raw":
+		case "data":
 			opts.data = value
 			opts.hasData = true
+			impliesPost = true
+		case "data-raw":
+			opts.data = value
+			opts.hasData = true
+			opts.dataRaw = true
 			impliesPost = true
 		case "data-binary":
 			opts.data = value
@@ -806,10 +812,30 @@ func prepareCurlRequestBody(ctx context.Context, inv *Invocation, opts *curlOpti
 	}
 
 	if opts.hasData {
+		if !opts.dataRaw && strings.HasPrefix(opts.data, "@") {
+			data, err := readCurlDataSource(ctx, inv, opts.data[1:])
+			if err != nil {
+				return nil, "", err
+			}
+			if !opts.dataBinary {
+				// 真实 curl 语义：-d @file/@- 去掉 CR/LF，--data-binary 原样保留
+				data = bytes.ReplaceAll(data, []byte("\r"), nil)
+				data = bytes.ReplaceAll(data, []byte("\n"), nil)
+			}
+			return data, "", nil
+		}
 		return []byte(opts.data), "", nil
 	}
 
 	return nil, "", nil
+}
+
+func readCurlDataSource(ctx context.Context, inv *Invocation, target string) ([]byte, error) {
+	if target == "-" {
+		return readAllStdin(ctx, inv)
+	}
+	data, _, err := readAllFile(ctx, inv, target)
+	return data, err
 }
 
 func generateCurlMultipartBody(fields []curlFormField, fileContents map[string][]byte) []byte {
