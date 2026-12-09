@@ -324,10 +324,20 @@ func permissionMatchesFilter(filter permissionIfFrom, owner permissionOwnership)
 func walkPermissionTarget(ctx context.Context, inv *Invocation, target string, opts permissionWalkOptions, visit func(permissionVisit) error) error {
 	seen := make(map[string]struct{})
 	abs := inv.FS.Resolve(target)
+	if opts.recursive {
+		release, err := acquireWalk(ctx, inv, opts.commandName, abs)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	return walkPermissionPath(ctx, inv, abs, opts, true, seen, visit)
 }
 
 func walkPermissionPath(ctx context.Context, inv *Invocation, abs string, opts permissionWalkOptions, root bool, seen map[string]struct{}, visit func(permissionVisit) error) error {
+	if err := walkCtxErr(ctx); err != nil {
+		return err
+	}
 	linfo, err := inv.FS.Lstat(ctx, abs)
 	if err != nil {
 		return err
@@ -385,6 +395,9 @@ func walkPermissionPath(ctx context.Context, inv *Invocation, abs string, opts p
 		return err
 	}
 	for _, entry := range entries {
+		if err := walkCtxErr(ctx); err != nil {
+			return err
+		}
 		child := path.Join(abs, entry.Name())
 		if err := walkPermissionPath(ctx, inv, child, opts, false, seen, visit); err != nil {
 			return err

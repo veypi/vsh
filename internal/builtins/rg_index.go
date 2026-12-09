@@ -115,6 +115,9 @@ func (c *RG) enumerateIndexedTarget(
 	if inv.FileIndex == nil || opts.followLinks || (!opts.filesMode && len(literals) == 0) {
 		return false, nil
 	}
+	if err := walkCtxErr(ctx); err != nil {
+		return true, err
+	}
 	candidates, ok := inv.RGIndexCandidates(ctx, commands.FileIndexQuery{
 		Root: abs, Literals: literals, FilesOnly: opts.filesMode, IncludeHidden: opts.hidden,
 	})
@@ -223,6 +226,9 @@ func (c *RG) enumerateIndexedTarget(
 	}
 	items := make([]item, 0, len(candidates))
 	for _, candidate := range candidates {
+		if err := walkCtxErr(ctx); err != nil {
+			return true, err
+		}
 		rel, ok := rgIndexedRelative(abs, candidate)
 		if !ok || rel == "." {
 			continue
@@ -310,6 +316,9 @@ func (c *RG) enumerateIndexedTarget(
 	}
 
 	for i := range items {
+		if err := walkCtxErr(ctx); err != nil {
+			return true, err
+		}
 		item := &items[i]
 		if item.err != nil {
 			if grepShouldPropagateError(item.err) {

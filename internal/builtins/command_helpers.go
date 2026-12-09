@@ -34,6 +34,9 @@ func allowPath(inv *Invocation, name string) string {
 }
 
 func openRead(ctx context.Context, inv *Invocation, name string) (gbfs.File, string, error) {
+	if err := walkCtxErr(ctx); err != nil {
+		return nil, "", err
+	}
 	abs := allowPath(inv, name)
 	file, err := inv.FS.Open(ctx, abs)
 	if err != nil {
@@ -43,6 +46,9 @@ func openRead(ctx context.Context, inv *Invocation, name string) (gbfs.File, str
 }
 
 func readDir(ctx context.Context, inv *Invocation, name string) ([]stdfs.DirEntry, error) {
+	if err := walkCtxErr(ctx); err != nil {
+		return nil, err
+	}
 	abs := allowPath(inv, name)
 	entries, err := inv.FS.ReadDir(ctx, abs)
 	if err != nil {
@@ -52,6 +58,9 @@ func readDir(ctx context.Context, inv *Invocation, name string) ([]stdfs.DirEntr
 }
 
 func statPath(ctx context.Context, inv *Invocation, name string) (stdfs.FileInfo, string, error) {
+	if err := walkCtxErr(ctx); err != nil {
+		return nil, "", err
+	}
 	abs := allowPath(inv, name)
 	info, err := inv.FS.Stat(ctx, abs)
 	if err != nil {
@@ -61,6 +70,9 @@ func statPath(ctx context.Context, inv *Invocation, name string) (stdfs.FileInfo
 }
 
 func lstatPath(ctx context.Context, inv *Invocation, name string) (stdfs.FileInfo, string, error) {
+	if err := walkCtxErr(ctx); err != nil {
+		return nil, "", err
+	}
 	abs := allowPath(inv, name)
 	info, err := inv.FS.Lstat(ctx, abs)
 	if err != nil {
@@ -70,6 +82,9 @@ func lstatPath(ctx context.Context, inv *Invocation, name string) (stdfs.FileInf
 }
 
 func statMaybe(ctx context.Context, inv *Invocation, name string) (info stdfs.FileInfo, abs string, exists bool, err error) {
+	if err := walkCtxErr(ctx); err != nil {
+		return nil, "", false, err
+	}
 	abs = allowPath(inv, name)
 	info, err = inv.FS.Stat(ctx, abs)
 	if err != nil {
@@ -82,6 +97,9 @@ func statMaybe(ctx context.Context, inv *Invocation, name string) (info stdfs.Fi
 }
 
 func lstatMaybe(ctx context.Context, inv *Invocation, name string) (info stdfs.FileInfo, abs string, exists bool, err error) {
+	if err := walkCtxErr(ctx); err != nil {
+		return nil, "", false, err
+	}
 	abs = allowPath(inv, name)
 	info, err = inv.FS.Lstat(ctx, abs)
 	if err != nil {
@@ -91,6 +109,41 @@ func lstatMaybe(ctx context.Context, inv *Invocation, name string) (info stdfs.F
 		return nil, "", false, err
 	}
 	return info, abs, true, nil
+}
+
+// walkCtxErr 报告走查是否已被取消或超时。
+//
+// 递归走查的循环体必须查询 ctx：进程内命令不查 ctx，cancel / 超时 / 断连对
+// 大目录就完全失效（2026-12-08 实测：整家目录 rg 在 bg kill 之后仍占满约
+// 10 核，任务状态 kill-unresponsive）。
+func walkCtxErr(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.Err()
+}
+
+// acquireWalk 在进入一次递归走查前应用嵌入方的 WalkPolicy：被拒绝的根直接
+// 报错（一个文件都不扫），并发名额由 Gate 发放。返回的 release 必须调用。
+func acquireWalk(ctx context.Context, inv *Invocation, command, root string) (func(), error) {
+	noop := func() {}
+	if inv == nil || inv.WalkPolicy == nil {
+		return noop, nil
+	}
+	if inv.WalkPolicy.Denies(root) {
+		return nil, exitf(inv, 2, "%s: refusing to walk %s: too broad for this host; narrow the path", command, root)
+	}
+	if inv.WalkPolicy.Gate == nil {
+		return noop, nil
+	}
+	release, err := inv.WalkPolicy.Gate(ctx)
+	if err != nil {
+		return nil, exitf(inv, 2, "%s: %v", command, err)
+	}
+	if release == nil {
+		return noop, nil
+	}
+	return release, nil
 }
 
 func cloneEnv(src map[string]string) map[string]string {

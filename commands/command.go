@@ -45,6 +45,7 @@ type Invocation struct {
 	Exec                  func(context.Context, *ExecutionRequest) (*ExecutionResult, error)
 	Interact              func(context.Context, *InteractiveRequest) (*InteractiveResult, error)
 	FileIndex             FileIndex
+	WalkPolicy            *WalkPolicy
 	Limits                policy.Limits
 	LookupCommand         LookupCommandFunc
 	GetRegisteredCommands func() []string

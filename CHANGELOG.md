@@ -3,6 +3,11 @@
 本仓版本从 0.1.0 开始记录（0.1.0 之前的代码基础与归属见 README「来源与署名」）。
 版本号见 [VERSION](VERSION)，遵循 SemVer：破坏性变更进位 minor。
 
+## 0.3.7 — 2026-12-10
+
+- **递归走查响应取消**：`rg` / `grep -r` / `find` / `du` / `chmod -R` 等走查此前只在命令入口拿到 `ctx`，遍历与读取循环里从不查询——cancel / 超时 / 断连对大目录完全失效（2026-12-08 实测：整家目录 `rg` 在 `bg kill` 之后仍占满约 10 核，任务状态 `kill-unresponsive`）。现在共享文件访问助手（`readDir` / `lstatPath` / `statPath` / `openRead` 等）与各走查器的递归入口、条目循环都查询 `ctx`，取消后立即返回 `ctx.Err()`。回归：`internal/builtins/walk_policy_test.go`（走查开始后取消即停）。
+- **走查策略注入点（`commands.WalkPolicy` + `WithWalkPolicy`）**：嵌入方可拒绝过宽的根（`DeniedRoots`，规范化后精确匹配，子目录不受影响）并限制并发走查（`Gate`，返回 `release`）。走查器在进入目录走查前申请，命令结束时释放。
+
 ## 0.3.6 — 2026-11-27
 
 - **curl 的 `-d @file` / `--data-raw` 语义对齐真实 curl**：`--data`（`-d`）此前把 `@file` 当字面量发出去，

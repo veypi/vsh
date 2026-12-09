@@ -455,6 +455,14 @@ func duReadFiles0Targets(ctx context.Context, inv *Invocation, source string) ([
 }
 
 func (c *DU) walkRoot(ctx context.Context, inv *Invocation, state *duWalkState, rawTarget string) (int64, int, error) {
+	if err := walkCtxErr(ctx); err != nil {
+		return 0, 0, err
+	}
+	release, err := acquireWalk(ctx, inv, "du", rawTarget)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer release()
 	visible := duVisibleRoot(rawTarget)
 	if duExcluded(state.opts.excludePatterns, visible) {
 		return 0, 0, nil
@@ -504,6 +512,9 @@ func (c *DU) walkNode(
 	depth int,
 	symlinkDepth int,
 ) (int64, bool, error) {
+	if err := walkCtxErr(ctx); err != nil {
+		return 0, false, err
+	}
 	if state.opts.oneFileSystem && depth > 0 && state.rootDeviceKnown {
 		if device, ok := fileInfoDevice(info); ok && device != state.rootDevice {
 			return 0, info.IsDir(), nil
@@ -549,6 +560,9 @@ func (c *DU) walkNode(
 		}
 
 		for _, entry := range entries {
+			if err := walkCtxErr(ctx); err != nil {
+				return 0, true, err
+			}
 			childTotal, childIsDir, err := c.walkChild(ctx, inv, state, abs, visible, entry.Name(), depth+1, symlinkDepth)
 			if err != nil {
 				return 0, true, err
@@ -579,6 +593,9 @@ func (c *DU) walkChild(
 ) (int64, bool, error) {
 	childAbs := joinChildPath(parentAbs, childName)
 	childVisible := duJoinVisiblePath(parentVisible, childName)
+	if err := walkCtxErr(ctx); err != nil {
+		return 0, false, err
+	}
 
 	if duExcluded(state.opts.excludePatterns, childVisible) {
 		return 0, false, nil

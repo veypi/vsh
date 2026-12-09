@@ -166,6 +166,16 @@ func (c *Find) walk(
 	hasExplicitPrint bool,
 ) error {
 	info := currentInfo
+	if err := walkCtxErr(ctx); err != nil {
+		return err
+	}
+	if depth == 0 {
+		release, err := acquireWalk(ctx, inv, "find", rootAbs)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	displayPath := walkDisplayPath(rootArg, rootAbs, currentAbs)
 	entryName := ""
 	entryTypeKnown := false
@@ -310,6 +320,9 @@ func (c *Find) walk(
 
 	if followedIsDir && canDescend && !eval.pruned {
 		for _, entry := range entries {
+			if err := walkCtxErr(ctx); err != nil {
+				return err
+			}
 			childAbs := joinChildPath(currentAbs, entry.Name())
 			if err := c.walk(ctx, inv, rootArg, rootAbs, childAbs, entry, nil, depth+1, opts, expr, requirements, state, hasExplicitPrint); err != nil {
 				return err

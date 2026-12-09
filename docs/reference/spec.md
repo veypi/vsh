@@ -500,9 +500,18 @@ type Invocation struct {
     Interact              func(context.Context, *InteractiveRequest) (*InteractiveResult, error)
     Limits                Limits
     GetRegisteredCommands func() []string
+    WalkPolicy            *WalkPolicy
 }
 
 func (*Invocation) SetResultAttr(key, value string) error
+
+// WalkPolicy 是嵌入方对递归走查（rg / grep -r / find / du / chmod -R …）的策略。
+type WalkPolicy struct {
+    Gate        func(ctx context.Context) (release func(), err error)
+    DeniedRoots []string
+}
+
+func (*WalkPolicy) Denies(root string) bool
 
 type CommandFS struct {
     // runtime-owned, policy-aware filesystem facade for commands
@@ -695,6 +704,7 @@ Implementation detail for the current runtime:
 - loop iteration limits are enforced by AST instrumentation that prepends an internal guard command to loop bodies before execution
 - command substitution depth and glob-operation budgets are enforced from the shell-core compile pipeline, and glob-operation counts accumulate across all parsed chunks in one execution
 - request-level timeouts and caller cancellation are enforced via execution contexts and normalized into shell-style exit codes
+- long-running in-process work must poll the execution context: recursive walks (`rg` / `grep -r` / `find` / `du` / `chmod -R`) check `ctx` in traversal and read loops, so cancellation, timeouts and disconnects stop the walk instead of leaving it running
 
 ### 9.6 Command resolution and execution
 

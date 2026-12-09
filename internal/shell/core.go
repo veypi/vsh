@@ -63,6 +63,7 @@ type Execution struct {
 	FS                 gbfs.FileSystem
 	Network            network.Client
 	FileIndex          commands.FileIndex
+	WalkPolicy         *commands.WalkPolicy
 	Registry           commands.CommandRegistry
 	Policy             policy.Policy
 	Trace              trace.Recorder
@@ -840,6 +841,7 @@ func invokeResolvedCommand(
 		FileSystem:    exec.FS,
 		Network:       exec.Network,
 		FileIndex:     exec.FileIndex,
+		WalkPolicy:    exec.WalkPolicy,
 		Policy:        exec.Policy,
 		Trace:         exec.Trace,
 		Exec:          subexecInvoker(exec.Exec, currentEnv, virtualWD),

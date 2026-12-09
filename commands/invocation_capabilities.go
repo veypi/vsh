@@ -42,6 +42,7 @@ type InvocationOptions struct {
 	Exec                  func(context.Context, *ExecutionRequest) (*ExecutionResult, error)
 	Interact              func(context.Context, *InteractiveRequest) (*InteractiveResult, error)
 	FileIndex             FileIndex
+	WalkPolicy            *WalkPolicy
 	LookupCommand         LookupCommandFunc
 	GetRegisteredCommands func() []string
 	ResultAttrs           *ResultAttrs
@@ -86,6 +87,7 @@ func NewInvocation(opts *InvocationOptions) *Invocation {
 		Interact:              opts.Interact,
 		LookupCommand:         opts.LookupCommand,
 		GetRegisteredCommands: getCommands,
+		WalkPolicy:            opts.WalkPolicy,
 		resultAttrs:           resultAttrs,
 		trace:                 opts.Trace,
 	}

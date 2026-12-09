@@ -169,6 +169,9 @@ func (c *RG) RunParsed(ctx context.Context, inv *Invocation, matches *ParsedComm
 				return err
 			}
 			for _, record := range records {
+				if err := walkCtxErr(ctx); err != nil {
+					return err
+				}
 				if state.quietMatched {
 					return nil
 				}
@@ -384,6 +387,9 @@ func (c *RG) runFiles(ctx context.Context, inv *Invocation, opts *rgOptions, pat
 			return err
 		}
 		for _, record := range records {
+			if err := walkCtxErr(ctx); err != nil {
+				return err
+			}
 			hadAny = true
 			if opts.grep.quiet {
 				return nil
@@ -431,6 +437,11 @@ func (c *RG) enumerateTarget(ctx context.Context, inv *Invocation, opts *rgOptio
 	}
 
 	if info.IsDir() {
+		release, err := acquireWalk(ctx, inv, "rg", abs)
+		if err != nil {
+			return err
+		}
+		defer release()
 		initialRules := []rgIgnoreRule(nil)
 		gitRoot := ""
 		if !opts.noIgnore && !opts.noIgnoreVCS {
@@ -461,6 +472,9 @@ func (c *RG) enumerateTarget(ctx context.Context, inv *Invocation, opts *rgOptio
 }
 
 func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions, state *grepRunState, currentAbs, currentLogicalAbs, currentDisplay string, explicitRoot bool, visitedDirs map[string]string, parentRules []rgIgnoreRule, gitRoot string, records *[]rgFileRecord) error {
+	if err := walkCtxErr(ctx); err != nil {
+		return err
+	}
 	linfo, _, err := lstatPath(ctx, inv, currentAbs)
 	if err != nil {
 		if grepShouldPropagateError(err) {
@@ -535,6 +549,9 @@ func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions
 		return nil
 	}
 	for _, entry := range entries {
+		if err := walkCtxErr(ctx); err != nil {
+			return err
+		}
 		childName := entry.Name()
 		childAbs := path.Join(currentAbs, childName)
 		childLogicalAbs := path.Join(currentLogicalAbs, childName)

@@ -198,12 +198,18 @@ func (c *Grep) RunParsed(ctx context.Context, inv *Invocation, matches *ParsedCo
 		}
 	} else {
 		for _, file := range files {
+			if err := walkCtxErr(ctx); err != nil {
+				return err
+			}
 			records := make([]grepFileRecord, 0, 8)
 			visitedDirs := make(map[string]struct{})
 			if err := c.enumerateTopLevelPath(ctx, inv, file, &opts, state, visitedDirs, &records); err != nil {
 				return err
 			}
 			for _, record := range records {
+				if err := walkCtxErr(ctx); err != nil {
+					return err
+				}
 				if state.quietMatched {
 					return nil
 				}
@@ -829,6 +835,11 @@ func (c *Grep) enumerateTopLevelPath(ctx context.Context, inv *Invocation, file 
 			grepNoteDirectoryError(inv, opts, state, file)
 			return nil
 		}
+		release, err := acquireWalk(ctx, inv, "grep", abs)
+		if err != nil {
+			return err
+		}
+		defer release()
 		return c.enumerateRecursive(ctx, inv, abs, opts, state, visitedDirs, records)
 	}
 
@@ -839,6 +850,9 @@ func (c *Grep) enumerateTopLevelPath(ctx context.Context, inv *Invocation, file 
 }
 
 func (c *Grep) enumerateRecursive(ctx context.Context, inv *Invocation, currentAbs string, opts *grepOptions, state *grepRunState, visitedDirs map[string]struct{}, records *[]grepFileRecord) error {
+	if err := walkCtxErr(ctx); err != nil {
+		return err
+	}
 	linfo, _, err := lstatPath(ctx, inv, currentAbs)
 	if err != nil {
 		if grepShouldPropagateError(err) {
@@ -895,6 +909,9 @@ func (c *Grep) enumerateRecursive(ctx context.Context, inv *Invocation, currentA
 		return nil
 	}
 	for _, entry := range entries {
+		if err := walkCtxErr(ctx); err != nil {
+			return err
+		}
 		childAbs := path.Join(currentAbs, entry.Name())
 		if err := c.enumerateRecursive(ctx, inv, childAbs, opts, state, visitedDirs, records); err != nil {
 			return err

@@ -107,6 +107,11 @@ type Config struct {
 	// FileIndex optionally accelerates rg file enumeration and content candidates.
 	// Nil keeps the ordinary real-time filesystem walk.
 	FileIndex commands.FileIndex
+
+	// WalkPolicy optionally gates recursive walks (rg / grep -r / find / du /
+	// chmod -R …): denied roots are refused and concurrent walks are limited.
+	// Nil applies no restriction.
+	WalkPolicy *commands.WalkPolicy
 }
 
 // Option mutates a [Config] before [New] constructs the runtime.

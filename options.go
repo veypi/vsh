@@ -65,6 +65,18 @@ func WithConfig(cfg *Config) Option {
 		if cfg.FileIndex != nil {
 			target.FileIndex = cfg.FileIndex
 		}
+		if cfg.WalkPolicy != nil {
+			target.WalkPolicy = cfg.WalkPolicy
+		}
+		return nil
+	}
+}
+
+// WithWalkPolicy installs the recursive-walk policy (denied roots and/or a
+// concurrency gate) for every session of the runtime.
+func WithWalkPolicy(policy *commands.WalkPolicy) Option {
+	return func(target *Config) error {
+		target.WalkPolicy = policy
 		return nil
 	}
 }
