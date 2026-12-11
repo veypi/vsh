@@ -21,11 +21,26 @@ type rgOptions struct {
 	ignoreFiles  []string
 	manualIgnore []rgIgnoreRule
 
-	hidden      bool
-	noIgnore    bool
-	noIgnoreVCS bool
-	followLinks bool
-	filesMode   bool
+	hidden        bool
+	noIgnore      bool
+	noIgnoreVCS   bool
+	followLinks   bool
+	filesMode     bool
+	threads       int
+	json          bool
+	maxFileSize   int64
+	maxDepth      int // -1 = 不限
+	ignoreDirs    []string
+	maxDirEntries int
+	skipMinified  bool
+}
+
+// workers 返回本次执行的有效并发度：--threads N 优先，0/缺省 = 自动。
+func (o *rgOptions) workers() int {
+	if o.threads > 0 {
+		return o.threads
+	}
+	return rgParallelism
 }
 
 type rgTarget struct {
@@ -88,9 +103,15 @@ func (c *RG) Spec() CommandSpec {
 			{Name: "ignore-file", Long: "ignore-file", Arity: OptionRequiredValue, ValueName: "PATH", Help: "read ignore rules from PATH"},
 			{Name: "follow", Short: 'L', Long: "follow", Help: "follow symbolic links"},
 			{Name: "files", Long: "files", Help: "print each file that would be searched"},
+			{Name: "threads", Short: 'j', Long: "threads", Arity: OptionRequiredValue, ValueName: "NUM", Help: "number of parallel walk/scan workers (0 = auto, 1 = sequential)"},
 			{Name: "pcre2", Short: 'P', Long: "pcre2", Hidden: true, Help: "accepted for ripgrep compatibility"},
 			{Name: "multiline", Short: 'U', Long: "multiline", Hidden: true, Help: "accepted for ripgrep compatibility"},
-			{Name: "json", Long: "json", Hidden: true, Help: "accepted for ripgrep compatibility"},
+			{Name: "json", Long: "json", Help: "emit search results as JSON messages (begin/match/context/end subset)"},
+			{Name: "max-filesize", Long: "max-filesize", Arity: OptionRequiredValue, ValueName: "BYTES", Help: "skip files larger than BYTES (K/M/G suffixes allowed)"},
+			{Name: "skip-minified", Long: "skip-minified", Hidden: true, Help: "skip minified/single-line files"},
+			{Name: "max-depth", Short: 'd', Long: "max-depth", Arity: OptionRequiredValue, ValueName: "NUM", Help: "descend at most NUM directory levels"},
+			{Name: "ignore-dir", Long: "ignore-dir", Arity: OptionRequiredValue, ValueName: "NAME", Help: "skip directories named NAME (repeatable)"},
+			{Name: "max-dir-entries", Long: "max-dir-entries", Arity: OptionRequiredValue, ValueName: "NUM", Hidden: true, Help: "skip directories with more than NUM entries"},
 			{Name: "type", Long: "type", Arity: OptionRequiredValue, ValueName: "TYPE", Hidden: true, Help: "accepted for ripgrep compatibility"},
 			{Name: "type-not", Long: "type-not", Arity: OptionRequiredValue, ValueName: "TYPE", Hidden: true, Help: "accepted for ripgrep compatibility"},
 			{Name: "type-add", Long: "type-add", Arity: OptionRequiredValue, ValueName: "SPEC", Hidden: true, Help: "accepted for ripgrep compatibility"},
@@ -148,7 +169,6 @@ func (c *RG) RunParsed(ctx context.Context, inv *Invocation, matches *ParsedComm
 	if err != nil {
 		return err
 	}
-	indexLiterals := rgIndexLiterals(&opts.grep)
 
 	state := &grepRunState{}
 	if len(paths) == 0 && !invInputLooksLikeTTY(inv) {
@@ -162,35 +182,20 @@ func (c *RG) RunParsed(ctx context.Context, inv *Invocation, matches *ParsedComm
 	} else {
 		targets := rgBuildTargets(paths, len(paths) == 0)
 		defaultShowExplicit := len(paths) > 1
+		pipeline := newRGPipeline(ctx, inv, &opts, matcher, opts.workers())
 		for _, target := range targets {
-			records := make([]rgFileRecord, 0, 16)
 			visitedDirs := make(map[string]string)
-			if err := c.enumerateTarget(ctx, inv, &opts, state, target, defaultShowExplicit, visitedDirs, indexLiterals, &records); err != nil {
+			err := c.enumerateTarget(ctx, inv, &opts, state, target, defaultShowExplicit, visitedDirs, pipeline)
+			if err != nil && !errors.Is(err, errRGStopped) {
+				_ = pipeline.finish(state)
 				return err
 			}
-			for _, record := range records {
-				if err := walkCtxErr(ctx); err != nil {
-					return err
-				}
-				if state.quietMatched {
-					return nil
-				}
-
-				data, _, err := readAllFile(ctx, inv, record.abs)
-				if err != nil {
-					if grepShouldPropagateError(err) {
-						return err
-					}
-					grepNoteFileError(inv, &opts.grep, state, record.displayOrAbs(), err)
-					continue
-				}
-				if record.skipBinary && rgIsBinaryData(data) {
-					continue
-				}
-				if err := writeGrepResult(inv, matcher, data, record.displayOrAbs(), record.showName, &opts.grep, state); err != nil {
-					return err
-				}
+			if errors.Is(err, errRGStopped) || pipeline.ctx.Err() != nil {
+				break
 			}
+		}
+		if err := pipeline.finish(state); err != nil {
+			return err
 		}
 	}
 
@@ -214,6 +219,7 @@ func (c *RG) RunParsed(ctx context.Context, inv *Invocation, matches *ParsedComm
 
 func parseRGMatches(inv *Invocation, matches *ParsedCommand) (rgOptions, []string, error) {
 	opts := rgOptions{
+		maxDepth: -1,
 		grep: grepOptions{
 			commandName: "rg",
 			matchMode:   grepPatternModeERE,
@@ -299,12 +305,40 @@ func parseRGMatches(inv *Invocation, matches *ParsedCommand) (rgOptions, []strin
 			opts.followLinks = true
 		case "files":
 			opts.filesMode = true
+		case "threads":
+			number, err := parseGrepFlagInt(occurrence.Value)
+			if err != nil || number < 0 {
+				return rgOptions{}, nil, exitf(inv, 2, "rg: invalid thread count %q", occurrence.Value)
+			}
+			opts.threads = number
 		case "pcre2":
 			return rgOptions{}, nil, exitf(inv, 2, "rg: PCRE2 matching is not supported in this build")
 		case "multiline":
 			return rgOptions{}, nil, exitf(inv, 2, "rg: multiline mode is not supported in this build")
 		case "json":
-			return rgOptions{}, nil, exitf(inv, 2, "rg: JSON output is not supported in this build")
+			opts.json = true
+		case "max-filesize":
+			size, err := parseRGFileSize(occurrence.Value)
+			if err != nil {
+				return rgOptions{}, nil, exitf(inv, 2, "rg: invalid --max-filesize value %q", occurrence.Value)
+			}
+			opts.maxFileSize = size
+		case "skip-minified":
+			opts.skipMinified = true
+		case "max-depth":
+			number, err := parseGrepFlagInt(occurrence.Value)
+			if err != nil || number < 0 {
+				return rgOptions{}, nil, exitf(inv, 2, "rg: invalid --max-depth value %q", occurrence.Value)
+			}
+			opts.maxDepth = number
+		case "ignore-dir":
+			opts.ignoreDirs = append(opts.ignoreDirs, occurrence.Value)
+		case "max-dir-entries":
+			number, err := parseGrepFlagInt(occurrence.Value)
+			if err != nil || number < 0 {
+				return rgOptions{}, nil, exitf(inv, 2, "rg: invalid --max-dir-entries value %q", occurrence.Value)
+			}
+			opts.maxDirEntries = number
 		case "type", "type-not", "type-add", "type-clear":
 			return rgOptions{}, nil, exitf(inv, 2, "rg: file type filters are not supported in this build")
 		}
@@ -315,6 +349,13 @@ func parseRGMatches(inv *Invocation, matches *ParsedCommand) (rgOptions, []strin
 		opts.grep.ignoreCase = true
 	case "smart":
 		opts.grep.smartCase = true
+	}
+
+	if opts.json {
+		g := &opts.grep
+		if g.count || g.onlyMatching || g.listFiles || g.filesWithoutMatch || g.quiet {
+			return rgOptions{}, nil, exitf(inv, 2, "rg: --json does not support --count, --only-matching, --files-with-matches, --files-without-match or --quiet")
+		}
 	}
 
 	args := matches.Args("arg")
@@ -377,39 +418,34 @@ func rgBuildTargets(paths []string, implicitCurrentDir bool) []rgTarget {
 func (c *RG) runFiles(ctx context.Context, inv *Invocation, opts *rgOptions, paths []string) error {
 	targets := rgBuildTargets(paths, len(paths) == 0)
 	defaultShowExplicit := len(paths) > 1
-	hadAny := false
 	state := &grepRunState{}
+	pipeline := newRGPipeline(ctx, inv, opts, grepMatcher{}, opts.workers())
 
 	for _, target := range targets {
-		records := make([]rgFileRecord, 0, 16)
 		visitedDirs := make(map[string]string)
-		if err := c.enumerateTarget(ctx, inv, opts, state, target, defaultShowExplicit, visitedDirs, nil, &records); err != nil {
+		err := c.enumerateTarget(ctx, inv, opts, state, target, defaultShowExplicit, visitedDirs, pipeline)
+		if err != nil && !errors.Is(err, errRGStopped) {
+			_ = pipeline.finish(state)
 			return err
 		}
-		for _, record := range records {
-			if err := walkCtxErr(ctx); err != nil {
-				return err
-			}
-			hadAny = true
-			if opts.grep.quiet {
-				return nil
-			}
-			if _, err := fmt.Fprintln(inv.Stdout, record.displayOrAbs()); err != nil {
-				return &ExitError{Code: 1, Err: err}
-			}
+		if errors.Is(err, errRGStopped) || pipeline.ctx.Err() != nil {
+			break
 		}
+	}
+	if err := pipeline.finish(state); err != nil {
+		return err
 	}
 
 	if state.hadError {
 		return &ExitError{Code: 2}
 	}
-	if hadAny {
+	if pipeline.emitted > 0 {
 		return nil
 	}
 	return &ExitError{Code: 1}
 }
 
-func (c *RG) enumerateTarget(ctx context.Context, inv *Invocation, opts *rgOptions, state *grepRunState, target rgTarget, defaultShowExplicit bool, visitedDirs map[string]string, literals []string, records *[]rgFileRecord) error {
+func (c *RG) enumerateTarget(ctx context.Context, inv *Invocation, opts *rgOptions, state *grepRunState, target rgTarget, defaultShowExplicit bool, visitedDirs map[string]string, pipeline *rgPipeline) error {
 	linfo, abs, exists, err := lstatMaybe(ctx, inv, target.path)
 	if err != nil {
 		if grepShouldPropagateError(err) {
@@ -455,24 +491,23 @@ func (c *RG) enumerateTarget(ctx context.Context, inv *Invocation, opts *rgOptio
 				return nil
 			}
 		}
-		if used, err := c.enumerateIndexedTarget(ctx, inv, opts, state, abs, logicalAbs, target.displayBase, initialRules, gitRoot, literals, records); used || err != nil {
-			return err
-		}
-		return c.walkRecursive(ctx, inv, opts, state, abs, logicalAbs, target.displayBase, true, visitedDirs, initialRules, gitRoot, records)
+		return c.walkRecursive(ctx, inv, opts, state, abs, logicalAbs, target.displayBase, true, visitedDirs, initialRules, gitRoot, pipeline, 0)
 	}
 
-	*records = append(*records, rgFileRecord{
+	if !pipeline.emit(rgFileRecord{
 		abs:        abs,
 		display:    target.displayBase,
 		showName:   defaultShowExplicit,
 		explicit:   true,
 		skipBinary: false,
-	})
+	}) {
+		return errRGStopped
+	}
 	return nil
 }
 
-func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions, state *grepRunState, currentAbs, currentLogicalAbs, currentDisplay string, explicitRoot bool, visitedDirs map[string]string, parentRules []rgIgnoreRule, gitRoot string, records *[]rgFileRecord) error {
-	if err := walkCtxErr(ctx); err != nil {
+func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions, state *grepRunState, currentAbs, currentLogicalAbs, currentDisplay string, explicitRoot bool, visitedDirs map[string]string, parentRules []rgIgnoreRule, gitRoot string, pipeline *rgPipeline, level int) error {
+	if err := pipeline.walkErr(ctx); err != nil {
 		return err
 	}
 	linfo, _, err := lstatPath(ctx, inv, currentAbs)
@@ -480,7 +515,7 @@ func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions
 		if grepShouldPropagateError(err) {
 			return err
 		}
-		grepNoteFileError(inv, &opts.grep, state, currentDisplayOrAbs(currentDisplay, currentAbs), err)
+		pipeline.noteError(inv, &opts.grep, state, currentDisplayOrAbs(currentDisplay, currentAbs), err)
 		return nil
 	}
 
@@ -495,37 +530,55 @@ func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions
 			if grepShouldPropagateError(err) {
 				return err
 			}
-			grepNoteFileError(inv, &opts.grep, state, currentDisplayOrAbs(currentDisplay, currentAbs), err)
+			pipeline.noteError(inv, &opts.grep, state, currentDisplayOrAbs(currentDisplay, currentAbs), err)
 			return nil
 		}
 	}
 
 	if !info.IsDir() {
-		*records = append(*records, rgFileRecord{
+		if !pipeline.emit(rgFileRecord{
 			abs:        currentAbs,
 			display:    currentDisplay,
 			showName:   true,
 			explicit:   false,
 			skipBinary: !opts.filesMode,
-		})
+		}) {
+			return errRGStopped
+		}
 		return nil
 	}
 
-	resolvedDir, err := inv.FS.Realpath(ctx, currentAbs)
-	if err != nil {
-		if grepShouldPropagateError(err) {
-			return err
+	// 循环检测只在跟随符号链接时需要真实路径：不跟随时走查不会进入链接目录，
+	// 逻辑路径本身就是去重键。Realpath 在 os.Root 型宿主 FS 上是一次全路径
+	// 解析，逐目录调用实测占 rg 总 CPU 约 40%（2026-12-12 profile）。
+	resolvedDir := currentAbs
+	if opts.followLinks {
+		resolved, rerr := inv.FS.Realpath(ctx, currentAbs)
+		if rerr != nil {
+			if grepShouldPropagateError(rerr) {
+				return rerr
+			}
+			pipeline.noteError(inv, &opts.grep, state, currentDisplayOrAbs(currentDisplay, currentAbs), rerr)
+			return nil
 		}
-		grepNoteFileError(inv, &opts.grep, state, currentDisplayOrAbs(currentDisplay, currentAbs), err)
-		return nil
+		resolvedDir = resolved
 	}
+	display := currentDisplayOrAbs(currentDisplay, currentAbs)
 	if seenDisplay, seen := visitedDirs[resolvedDir]; seen {
 		if !explicitRoot {
-			rgNoteLoop(inv, &opts.grep, state, currentDisplayOrAbs(currentDisplay, currentAbs), seenDisplay)
+			pipeline.outMu.Lock()
+			rgNoteLoop(inv, &opts.grep, state, display, seenDisplay)
+			pipeline.outMu.Unlock()
 		}
 		return nil
 	}
-	visitedDirs[resolvedDir] = currentDisplayOrAbs(currentDisplay, currentAbs)
+	visitedDirs[resolvedDir] = display
+	// 多仓工作区：走查中遇到带 .git 边界的目录即为新 git root，其子树启用
+	// .gitignore。此前只在启动点向上找一次 root，「本身不是仓、子目录各自
+	// 是仓」的工作区根（如 ivec）下 gitignore 全部失效，多扫成堆依赖目录。
+	if (gitRoot == "" || !rgPathWithin(gitRoot, currentLogicalAbs)) && rgHasGitBoundary(ctx, inv, currentAbs) {
+		gitRoot = currentLogicalAbs
+	}
 
 	currentRules := parentRules
 	if !opts.noIgnore {
@@ -534,22 +587,33 @@ func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions
 			if grepShouldPropagateError(err) {
 				return err
 			}
-			grepNoteFileError(inv, &opts.grep, state, currentDisplayOrAbs(currentDisplay, currentAbs), err)
+			pipeline.noteError(inv, &opts.grep, state, display, err)
 			return nil
 		}
 		currentRules = nextRules
 	}
 
-	entries, err := readDir(ctx, inv, currentAbs)
+	entries, err := pipeline.prefetch.readDir(ctx, inv, currentAbs)
 	if err != nil {
 		if grepShouldPropagateError(err) {
 			return err
 		}
-		grepNoteFileError(inv, &opts.grep, state, currentDisplayOrAbs(currentDisplay, currentAbs), err)
+		pipeline.noteError(inv, &opts.grep, state, display, err)
 		return nil
 	}
+	// 广度上限：目录条目过多则整个不进入（根目录不受限——它是调用方显式
+	// 指定的搜索范围）。泛化捕获「名字不叫 node_modules 的大树」。
+	if level > 0 && opts.maxDirEntries > 0 && len(entries) > opts.maxDirEntries {
+		pipeline.skipDir(display, rgSkipBreadth)
+		return nil
+	}
+
+	// 预取下一轮要进入的子目录：与主循环同口径的过滤，误判只影响 I/O 提前量，
+	// 不影响结果。DFS 主线程稍后进这些目录时 ReadDir 已在预取池里完成/进行中。
+	pipeline.prefetchDirs(inv, opts, entries, currentAbs, currentLogicalAbs, currentRules, level)
+
 	for _, entry := range entries {
-		if err := walkCtxErr(ctx); err != nil {
+		if err := pipeline.walkErr(ctx); err != nil {
 			return err
 		}
 		childName := entry.Name()
@@ -557,16 +621,10 @@ func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions
 		childLogicalAbs := path.Join(currentLogicalAbs, childName)
 		childDisplay := rgJoinDisplay(currentDisplay, childName)
 
-		childLinfo, _, err := lstatPath(ctx, inv, childAbs)
-		if err != nil {
-			if grepShouldPropagateError(err) {
-				return err
-			}
-			grepNoteFileError(inv, &opts.grep, state, childDisplay, err)
-			continue
-		}
-		childIsDir := childLinfo.IsDir()
-		childIsSymlink := childLinfo.Mode()&stdfs.ModeSymlink != 0
+		// 目录/符号链接判定直接用 ReadDir 的 DirEntry（与 fs.WalkDir 同口径），
+		// 不再逐子节点 lstat；仅跟随符号链接时才额外解析目标。
+		childIsDir := entry.IsDir()
+		childIsSymlink := entry.Type()&stdfs.ModeSymlink != 0
 		childResolvedAbs := childAbs
 		if childIsSymlink && opts.followLinks {
 			info, resolvedAbs, err := rgFollowSymlink(ctx, inv, childAbs)
@@ -574,7 +632,7 @@ func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions
 				if grepShouldPropagateError(err) {
 					return err
 				}
-				grepNoteFileError(inv, &opts.grep, state, childDisplay, err)
+				pipeline.noteError(inv, &opts.grep, state, childDisplay, err)
 				continue
 			}
 			childIsDir = info.IsDir()
@@ -604,9 +662,20 @@ func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions
 
 		if childIsDir {
 			if (hiddenPath || ignored) && !globDecision.explicitInclude {
+				if hiddenPath {
+					pipeline.skipDir(childDisplay, rgSkipHiddenDir)
+				}
 				continue
 			}
-			if err := c.walkRecursive(ctx, inv, opts, state, childResolvedAbs, childLogicalAbs, childDisplay, false, visitedDirs, currentRules, gitRoot, records); err != nil {
+			if opts.dirNameIgnored(childName) {
+				pipeline.skipDir(childDisplay, rgSkipIgnoreDir)
+				continue
+			}
+			if opts.maxDepth >= 0 && level+1 >= opts.maxDepth {
+				pipeline.skipDir(childDisplay, rgSkipDepth)
+				continue
+			}
+			if err := c.walkRecursive(ctx, inv, opts, state, childResolvedAbs, childLogicalAbs, childDisplay, false, visitedDirs, currentRules, gitRoot, pipeline, level+1); err != nil {
 				return err
 			}
 			continue
@@ -622,13 +691,15 @@ func (c *RG) walkRecursive(ctx context.Context, inv *Invocation, opts *rgOptions
 		if childIsSymlink && !opts.followLinks {
 			continue
 		}
-		*records = append(*records, rgFileRecord{
+		if !pipeline.emit(rgFileRecord{
 			abs:        childResolvedAbs,
 			display:    childDisplay,
 			showName:   true,
 			explicit:   false,
 			skipBinary: !opts.filesMode,
-		})
+		}) {
+			return errRGStopped
+		}
 	}
 	return nil
 }
@@ -751,6 +822,16 @@ func rgFollowSymlink(ctx context.Context, inv *Invocation, abs string) (stdfs.Fi
 		return nil, "", err
 	}
 	return info, resolvedAbs, nil
+}
+
+// dirNameIgnored 报告目录名是否命中 --ignore-dir。
+func (o *rgOptions) dirNameIgnored(name string) bool {
+	for _, ignored := range o.ignoreDirs {
+		if name == ignored {
+			return true
+		}
+	}
+	return false
 }
 
 func rgJoinDisplay(base, child string) string {

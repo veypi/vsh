@@ -104,10 +104,6 @@ type Config struct {
 	// Nil leaves executable files without a command implementation.
 	FileCommands commands.FileCommandResolver
 
-	// FileIndex optionally accelerates rg file enumeration and content candidates.
-	// Nil keeps the ordinary real-time filesystem walk.
-	FileIndex commands.FileIndex
-
 	// WalkPolicy optionally gates recursive walks (rg / grep -r / find / du /
 	// chmod -R …): denied roots are refused and concurrent walks are limited.
 	// Nil applies no restriction.

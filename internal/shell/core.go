@@ -62,7 +62,6 @@ type Execution struct {
 	Stderr             io.Writer
 	FS                 gbfs.FileSystem
 	Network            network.Client
-	FileIndex          commands.FileIndex
 	WalkPolicy         *commands.WalkPolicy
 	Registry           commands.CommandRegistry
 	Policy             policy.Policy
@@ -840,7 +839,6 @@ func invokeResolvedCommand(
 		SetTime:       exec.SetTime,
 		FileSystem:    exec.FS,
 		Network:       exec.Network,
-		FileIndex:     exec.FileIndex,
 		WalkPolicy:    exec.WalkPolicy,
 		Policy:        exec.Policy,
 		Trace:         exec.Trace,

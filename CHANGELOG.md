@@ -3,7 +3,13 @@
 本仓版本从 0.1.0 开始记录（0.1.0 之前的代码基础与归属见 README「来源与署名」）。
 版本号见 [VERSION](VERSION)，遵循 SemVer：破坏性变更进位 minor。
 
-## 未发布
+## 0.3.8 — 2026-12-11
+
+- **`rg --json` 结构化输出 + 扫描前嗅探 + 多仓 gitignore（2026-12-12）**：①`--json` 从「兼容桩报错」变为真实实现，输出原生 rg message 流的子集（begin/match/context/end，path/lines 为 `{"text":...}`，无命中文件零输出），不支持的模式（count/only-matching/-l/--files-without-match/-q）显式报错；新增扩展 message `{"type":"skip","data":{"path":...,"reason":"minified"|"too_large"}}` 供平台 fs 工具聚合 note。②候选文件改为「先嗅探、后全读」：头部 64KB 采样判二进制（原生 rg 同口径，不再要求全文无 NUL）、`--max-filesize`（新 flag，K/M/G 后缀）超限不读内容、`--skip-minified`（隐藏 flag，命名约定 + 换行密度判定，不做需全读的平均行长兜底）；采样前缀经 MultiReader 拼回流，不重复读。③走查中逐目录识别 `.git` 边界：多仓工作区根（本身不是仓、子目录各自是仓）下各仓的 .gitignore 现在生效，此前只在启动点找一次 root 导致依赖目录全扫。回归：`rg_json_test.go`、`rg_multirepo_test.go`。
+
+- **`rg` 并发化与走查减支（2026-12-12）**：①不跟随符号链接时跳过逐目录 `Realpath`（os.Root 型宿主 FS 上此前占 rg 总 CPU 约 40%，不跟随链接不可能出现目录环，逻辑路径即可去重）；②子节点目录/链接判定改用 `ReadDir` 的 `DirEntry`，不再逐节点 `lstat`；③新增 `--threads` / `-j`（0 = 自动，默认 min(GOMAXPROCS, 8)，1 = 纯顺序）。并发形态为**单线程深度优先走查 + ReadDir 预取池 + 流水式并行扫描**：走查产出即扫描、按派发序号落盘，因此并行与顺序输出逐字节一致，且随时可提前终止（平台 fs 工具要求「达到 limit 不做全树走查」，全量收集再扫描会把有匹配的搜索也拖成全树走查）；走查最多领先扫描一个有界窗口（jobs 缓冲 + 扫描窗口 + 预取）。另新增 `--max-depth` / `-d`、`--ignore-dir`、`--max-dir-entries`（目录跳过在 `--json` 模式发 skip message，文本模式保持安静）。回归：`internal/builtins/rg_parallel_test.go`（`-j1` 与 `-j8` 的 stdout/stderr/退出码等价，目录名含 `a`/`a.txt`/`a-b` 等易错形态）、`-race` 通过。基准 `rg_bench_test.go`（`AIC_RG_BENCH_ROOT` 启用，`AIC_RG_BENCH_PARALLEL_ONLY=1` 跳过顺序段）。
+
+- **移除 `rg` 文件索引能力（2026-12-11）**：删除 `commands.FileIndex` / `FileIndexQuery` / `WithFileIndex` 及索引派生的 ignore 缓存；`rg` 内容搜索与 `--files` 文件列举统一实时走查，直接读取当前文件系统。
 
 - **非交互输出默认剥离 ANSI 转义序列**：`Session.Exec` / `Runtime.Run` 的 stdout、stderr（含调用方 passthrough）在进入捕获前经流式状态机去掉 CSI（颜色、光标控制）与 OSC（超链接）序列；跨 `Write` 分块保持状态，畸形 CSI 不吞后续文本，超长未终止的 OSC（> 4 KiB）按文本透传，结尾未闭合的序列丢弃。两字节 ESC 序列、裸 ESC 与管道中间数据原样保留（避免改坏二进制输出），`Session.Interact` 交互会话不受影响。新增 `Config.PreserveANSI` / `WithPreserveANSI(bool)` 保留原始字节。回归：`ansi_test.go`。
 

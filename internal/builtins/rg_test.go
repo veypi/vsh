@@ -489,11 +489,6 @@ func TestRGRejectsUnsupportedAdvancedFlags(t *testing.T) {
 			want:   "rg: multiline mode is not supported in this build\n",
 		},
 		{
-			name:   "json",
-			script: "printf 'x\\n' > /tmp/in.txt\nrg --json x /tmp/in.txt\n",
-			want:   "rg: JSON output is not supported in this build\n",
-		},
-		{
 			name:   "type",
 			script: "printf 'x\\n' > /tmp/in.txt\nrg --type rust x /tmp/in.txt\n",
 			want:   "rg: file type filters are not supported in this build\n",
