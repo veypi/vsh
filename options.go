@@ -68,6 +68,9 @@ func WithConfig(cfg *Config) Option {
 		if cfg.WalkPolicy != nil {
 			target.WalkPolicy = cfg.WalkPolicy
 		}
+		if cfg.PreserveANSI {
+			target.PreserveANSI = true
+		}
 		return nil
 	}
 }
@@ -250,6 +253,16 @@ func WithLogger(callback LogCallback) Option {
 func WithAnalysisObserver(observer analysis.Observer) Option {
 	return func(target *Config) error {
 		target.AnalysisObserver = observer
+		return nil
+	}
+}
+
+// WithPreserveANSI keeps ANSI escape sequences in non-interactive stdout and
+// stderr. By default vsh strips CSI and OSC sequences so captured output is
+// plain text.
+func WithPreserveANSI(preserve bool) Option {
+	return func(target *Config) error {
+		target.PreserveANSI = preserve
 		return nil
 	}
 }

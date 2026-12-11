@@ -29,7 +29,7 @@ func TestDircolorsParsesStdinAndEscapesShellOutput(t *testing.T) {
 
 func TestDircolorsSupportsShellDetectionDatabaseAndDisplayModes(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{})
+	rt := newRuntime(t, &Config{PreserveANSI: true})
 
 	t.Run("shell detection", func(t *testing.T) {
 		t.Parallel()

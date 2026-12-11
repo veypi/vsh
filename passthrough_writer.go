@@ -7,7 +7,7 @@ import (
 )
 
 type capturePassthroughWriter struct {
-	capture     io.Writer
+	capture     *captureBuffer
 	passthrough io.Writer
 }
 
@@ -40,10 +40,11 @@ func newCapturePassthroughWriter(capture *captureBuffer, passthrough io.Writer) 
 }
 
 func (w *capturePassthroughWriter) Write(p []byte) (int, error) {
-	if _, err := w.capture.Write(p); err != nil {
+	captured, err := w.capture.write(p)
+	if err != nil {
 		return 0, err
 	}
-	return w.passthrough.Write(p)
+	return w.passthrough.Write(captured)
 }
 
 func (w *capturePassthroughWriter) Stat() (stdfs.FileInfo, error) {

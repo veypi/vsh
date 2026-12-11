@@ -128,6 +128,7 @@ the harness used to run the GNU coreutils test suite against the built-ins.
 | `WithFileCommandResolver` | Optional file-command resolver; constructs regular `commands.Command` values, while process isolation remains the caller implementation's responsibility |
 | `WithTracing` / `WithLogger` / `WithAnalysisObserver` | Structured events, logs, read-only semantic observation |
 | `WithBaseEnv` | Base environment for child processes |
+| `WithPreserveANSI` | Keep ANSI escape sequences in non-interactive stdout/stderr (stripped by default; interactive sessions are unaffected) |
 
 Public sub-packages: `commands` (authoring and registering commands), `fs` (filesystem
 backends), `policy` (limits and policy), `network` (HTTP client), `shell/syntax` (syntax

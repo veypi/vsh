@@ -112,6 +112,12 @@ type Config struct {
 	// chmod -R …): denied roots are refused and concurrent walks are limited.
 	// Nil applies no restriction.
 	WalkPolicy *commands.WalkPolicy
+
+	// PreserveANSI keeps ANSI escape sequences (colors, hyperlinks, cursor
+	// control) in non-interactive stdout and stderr. By default vsh strips CSI
+	// and OSC sequences so captured output is plain text; interactive sessions
+	// are never stripped.
+	PreserveANSI bool
 }
 
 // Option mutates a [Config] before [New] constructs the runtime.

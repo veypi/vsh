@@ -119,6 +119,7 @@ vsh -i                                                 # 交互式
 | `WithFileCommandResolver` | 可选文件命令解析器；只构造普通 `commands.Command`，进程隔离由调用方实现负责 |
 | `WithTracing` / `WithLogger` / `WithAnalysisObserver` | 结构化事件、日志、只读语义观察 |
 | `WithBaseEnv` | 子进程基础环境 |
+| `WithPreserveANSI` | 保留非交互 stdout/stderr 里的 ANSI 转义序列（默认剥离；交互会话不受影响） |
 
 公开子包：`commands`（命令编写与注册）、`fs`（文件系统后端）、`policy`（限额与策略）、
 `network`（HTTP 客户端）、`shell/syntax`（语法树）、`trace`（事件模型）。

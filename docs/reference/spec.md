@@ -125,6 +125,7 @@ The runtime owns:
 - command registry
 - policy enforcement
 - output limiting
+- ANSI escape-sequence stripping for non-interactive output (opt out with `PreserveANSI`)
 - tracing
 - execution result normalization
 

@@ -577,7 +577,7 @@ func TestLSAndDirInvalidOptionUseExitCodeTwo(t *testing.T) {
 
 func TestLSColorFlagsAndLSColorsOverride(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-color/plain.txt", []byte("plain\n"))
 	writeSessionFile(t, session, "/tmp/ls-color/run.sh", []byte("#!/bin/sh\n"))
@@ -614,7 +614,7 @@ func TestLSColorFlagsAndLSColorsOverride(t *testing.T) {
 
 func TestLSColorCompatNormalStylesAndTermFiltering(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-color-compat/exe", []byte("x"))
 	writeSessionFile(t, session, "/tmp/ls-color-compat/plain", []byte("x"))
@@ -652,7 +652,7 @@ func TestLSColorCompatNormalStylesAndTermFiltering(t *testing.T) {
 
 func TestLSHardlinkColorCompat(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	result := mustExecSession(t, session,
 		"cd /tmp\n"+
@@ -688,7 +688,7 @@ func TestLSHardlinkColorCompat(t *testing.T) {
 
 func TestLSColorsRespectOrderedCaseSensitiveExtensions(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-color-ext/img1.jpg", []byte("x"))
 	writeSessionFile(t, session, "/tmp/ls-color-ext/IMG2.JPG", []byte("x"))
@@ -711,7 +711,7 @@ func TestLSColorsRespectOrderedCaseSensitiveExtensions(t *testing.T) {
 
 func TestLSColorsUseWritableAndStickyDirectoryClasses(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-color-dir/default/file", []byte("x"))
 	writeSessionFile(t, session, "/tmp/ls-color-dir/other-writable/file", []byte("x"))
@@ -747,7 +747,7 @@ func TestLSColorsUseWritableAndStickyDirectoryClasses(t *testing.T) {
 
 func TestLSColorsFallbackToBuiltinDirectoryClasses(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-color-dir-fallback/default/file", []byte("x"))
 	writeSessionFile(t, session, "/tmp/ls-color-dir-fallback/other-writable/file", []byte("x"))
@@ -794,7 +794,7 @@ func TestLSColorsFallbackToBuiltinDirectoryClasses(t *testing.T) {
 
 func TestLSColorsResetOnlyIndicatorPreventsFallbackColor(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-color-reset/plain.txt", []byte("plain\n"))
 	writeSessionFile(t, session, "/tmp/ls-color-reset/dir/file", []byte("dir\n"))
@@ -813,7 +813,7 @@ func TestLSColorsResetOnlyIndicatorPreventsFallbackColor(t *testing.T) {
 
 func TestDirVersionAndColorSupport(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/dir-color/note.txt", []byte("note\n"))
 
@@ -1135,7 +1135,7 @@ func TestLSLongFormatCustomTimeStylePreservesIncompleteDirective(t *testing.T) {
 
 func TestLSHyperlinkMode(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-link/item.txt", []byte("x"))
 
@@ -1150,7 +1150,7 @@ func TestLSHyperlinkMode(t *testing.T) {
 
 func TestLSHyperlinkRecursiveHeadersAndLowercaseEscaping(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-hyperlink/sub/col:on", []byte("x"))
 	writeSessionFile(t, session, "/tmp/ls-hyperlink/sub/back\\slash", []byte("x"))
@@ -1299,7 +1299,7 @@ func TestLSSupportsQuotingAliasAndWidthZeroWithTabsize(t *testing.T) {
 
 func TestLSLongShellEscapeSpacingRespectsTimeStyleEnv(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-quote-align/a b", []byte("a"))
 	writeSessionFile(t, session, "/tmp/ls-quote-align/c.foo", []byte("b"))
@@ -1448,7 +1448,7 @@ func TestLSTimeOptionUsesAccessTimeForSortingAndDisplay(t *testing.T) {
 
 func TestLSLongColorClearsToEndOfLine(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-clear/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.foo", []byte("x"))
 
@@ -1680,7 +1680,7 @@ func TestDirDefaultsToColumnsAndRespectsExplicitFormats(t *testing.T) {
 
 func TestLSDiredParityModes(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{})
+	session := newSession(t, &Config{PreserveANSI: true})
 
 	writeSessionFile(t, session, "/tmp/ls-dired/dir/a", []byte("a"))
 

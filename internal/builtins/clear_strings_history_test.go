@@ -7,7 +7,7 @@ import (
 
 func TestClearOutputsANSISequence(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{})
+	rt := newRuntime(t, &Config{PreserveANSI: true})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "clear\n",

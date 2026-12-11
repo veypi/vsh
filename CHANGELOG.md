@@ -3,6 +3,10 @@
 本仓版本从 0.1.0 开始记录（0.1.0 之前的代码基础与归属见 README「来源与署名」）。
 版本号见 [VERSION](VERSION)，遵循 SemVer：破坏性变更进位 minor。
 
+## 未发布
+
+- **非交互输出默认剥离 ANSI 转义序列**：`Session.Exec` / `Runtime.Run` 的 stdout、stderr（含调用方 passthrough）在进入捕获前经流式状态机去掉 CSI（颜色、光标控制）与 OSC（超链接）序列；跨 `Write` 分块保持状态，畸形 CSI 不吞后续文本，超长未终止的 OSC（> 4 KiB）按文本透传，结尾未闭合的序列丢弃。两字节 ESC 序列、裸 ESC 与管道中间数据原样保留（避免改坏二进制输出），`Session.Interact` 交互会话不受影响。新增 `Config.PreserveANSI` / `WithPreserveANSI(bool)` 保留原始字节。回归：`ansi_test.go`。
+
 ## 0.3.7 — 2026-12-10
 
 - **递归走查响应取消**：`rg` / `grep -r` / `find` / `du` / `chmod -R` 等走查此前只在命令入口拿到 `ctx`，遍历与读取循环里从不查询——cancel / 超时 / 断连对大目录完全失效（2026-12-08 实测：整家目录 `rg` 在 `bg kill` 之后仍占满约 10 核，任务状态 `kill-unresponsive`）。现在共享文件访问助手（`readDir` / `lstatPath` / `statPath` / `openRead` 等）与各走查器的递归入口、条目循环都查询 `ctx`，取消后立即返回 `ctx.Err()`。回归：`internal/builtins/walk_policy_test.go`（走查开始后取消即停）。

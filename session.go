@@ -116,8 +116,9 @@ func (s *Session) exec(ctx context.Context, req *ExecutionRequest) (*ExecutionRe
 	}
 
 	limits := s.cfg.Policy.Limits()
-	stdout := newCaptureBuffer(limits.MaxStdoutBytes)
-	stderr := newCaptureBuffer(limits.MaxStderrBytes)
+	stripANSI := !s.cfg.PreserveANSI
+	stdout := newCaptureBuffer(limits.MaxStdoutBytes, stripANSI)
+	stderr := newCaptureBuffer(limits.MaxStderrBytes, stripANSI)
 	stdoutWriter := newCapturePassthroughWriter(stdout, req.Stdout)
 	stderrWriter := newCapturePassthroughWriter(stderr, req.Stderr)
 	ctx, execStdin := bindExecutionTTY(ctx, req.Stdin, stdoutWriter)
@@ -218,6 +219,9 @@ func (s *Session) exec(ctx context.Context, req *ExecutionRequest) (*ExecutionRe
 		runResult, runErr = shell.Run(ctx, execReq)
 	}
 	finished := time.Now().UTC()
+
+	flushPendingANSI(stdout, req.Stdout)
+	flushPendingANSI(stderr, req.Stderr)
 
 	var events []trace.Event
 	if traceBuffer != nil {
@@ -600,6 +604,14 @@ func writeExecutionControlMessage(stderr *captureBuffer, message string) {
 		return
 	}
 	_, _ = fmt.Fprintln(stderr, message)
+}
+
+func flushPendingANSI(buffer *captureBuffer, passthrough io.Writer) {
+	pending := buffer.finish()
+	if len(pending) == 0 || passthrough == nil {
+		return
+	}
+	_, _ = passthrough.Write(pending)
 }
 
 func timeoutMessage(timeout time.Duration) string {
