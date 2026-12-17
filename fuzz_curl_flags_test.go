@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/veypi/vsh/network"
-	"github.com/veypi/vsh/policy"
 )
 
 func FuzzCurlFlagsCommand(f *testing.F) {
@@ -62,20 +61,16 @@ func newCurlFuzzRuntime(tb testing.TB) *Runtime {
 	}
 
 	rt, err := New(WithConfig(&Config{
-		NetworkClient: client,
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxCommandCount:      200,
-				MaxGlobOperations:    2000,
-				MaxLoopIterations:    200,
-				MaxSubstitutionDepth: 8,
-				MaxStdoutBytes:       16 << 10,
-				MaxStderrBytes:       16 << 10,
-				MaxFileBytes:         128 << 10,
-			},
-		}),
+		Registry: registryWithCommands(tb, NewCurl(client)),
+		Limits: Limits{
+			MaxCommandCount:      200,
+			MaxGlobOperations:    2000,
+			MaxLoopIterations:    200,
+			MaxSubstitutionDepth: 8,
+			MaxStdoutBytes:       16 << 10,
+			MaxStderrBytes:       16 << 10,
+			MaxFileBytes:         128 << 10,
+		},
 	}))
 	if err != nil {
 		tb.Fatalf("New() error = %v", err)

@@ -4,13 +4,11 @@ import (
 	"context"
 	"strings"
 	"testing"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func TestMaxLoopIterationsEnforcedInWhile(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxLoopIterations: 10})
+	rt := newRuntimeWithLimits(t, Limits{MaxLoopIterations: 10})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "while true; do\n  :\ndone\n",
@@ -28,7 +26,7 @@ func TestMaxLoopIterationsEnforcedInWhile(t *testing.T) {
 
 func TestMaxLoopIterationsEnforcedInFor(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxLoopIterations: 5})
+	rt := newRuntimeWithLimits(t, Limits{MaxLoopIterations: 5})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "for i in 1 2 3 4 5 6; do\n  :\ndone\n",
@@ -46,7 +44,7 @@ func TestMaxLoopIterationsEnforcedInFor(t *testing.T) {
 
 func TestMaxLoopIterationsEnforcedInUntil(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxLoopIterations: 5})
+	rt := newRuntimeWithLimits(t, Limits{MaxLoopIterations: 5})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "until false; do\n  :\ndone\n",
@@ -64,7 +62,7 @@ func TestMaxLoopIterationsEnforcedInUntil(t *testing.T) {
 
 func TestMaxLoopIterationsEnforcedInNestedLoops(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxLoopIterations: 5})
+	rt := newRuntimeWithLimits(t, Limits{MaxLoopIterations: 5})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "for i in 1 2 3; do\n  for j in 1 2 3 4 5 6; do\n    :\n  done\ndone\n",
@@ -82,7 +80,7 @@ func TestMaxLoopIterationsEnforcedInNestedLoops(t *testing.T) {
 
 func TestMaxLoopIterationsEnforcedInCStyleFor(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxLoopIterations: 5})
+	rt := newRuntimeWithLimits(t, Limits{MaxLoopIterations: 5})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "for ((;;)); do\n  :\ndone\n",
@@ -100,7 +98,7 @@ func TestMaxLoopIterationsEnforcedInCStyleFor(t *testing.T) {
 
 func TestMaxLoopIterationsAllowsLoopsWithinLimit(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxLoopIterations: 100})
+	rt := newRuntimeWithLimits(t, Limits{MaxLoopIterations: 100})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "for i in 1 2 3 4 5; do\n  echo $i\ndone\n",
@@ -197,7 +195,7 @@ done
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			rt := newRuntimeWithLimits(t, policy.Limits{MaxLoopIterations: 100})
+			rt := newRuntimeWithLimits(t, Limits{MaxLoopIterations: 100})
 
 			result, err := rt.Run(context.Background(), &ExecutionRequest{
 				Script: tc.script,
@@ -220,7 +218,7 @@ done
 
 func TestMaxLoopIterationsDoNotLeakAcrossTopLevelChunks(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxLoopIterations: 3})
+	rt := newRuntimeWithLimits(t, Limits{MaxLoopIterations: 3})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "for i in 1 2 3; do\n  echo a$i\ndone\nfor j in 1 2 3; do\n  echo b$j\ndone\n",

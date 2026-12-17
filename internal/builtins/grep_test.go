@@ -3,8 +3,6 @@ package builtins_test
 import (
 	"context"
 	"testing"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func TestGrepSupportsBREEREAndPatternSources(t *testing.T) {
@@ -187,13 +185,7 @@ func TestGrepAliasCommandsUseExtendedAndFixedModes(t *testing.T) {
 
 func TestGrepRecursiveSearchAvoidsSymlinkLoops(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/loop/root/sub", 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
@@ -279,13 +271,7 @@ func TestGrepInvalidFileGlobsMatchLiteralBasenames(t *testing.T) {
 
 func TestGrepRecursiveExcludeSkipsBrokenSymlink(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/tree", 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
@@ -309,13 +295,7 @@ func TestGrepRecursiveExcludeSkipsBrokenSymlink(t *testing.T) {
 
 func TestGrepRecursiveFileGlobsDoNotFilterSymlinkedDirectories(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/target", 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)

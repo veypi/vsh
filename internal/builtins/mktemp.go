@@ -133,7 +133,8 @@ func (c *Mktemp) RunParsed(ctx context.Context, inv *Invocation, matches *Parsed
 	}
 	if err != nil {
 		if opts.quiet {
-			return &ExitError{Code: 1, Err: err}
+			// -q：失败不输出任何诊断（不带 Err，解释器就不会打印 FS 错误）。
+			return &ExitError{Code: 1}
 		}
 		var createErr *mktempCreateError
 		if errors.As(err, &createErr) {

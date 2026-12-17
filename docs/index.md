@@ -18,14 +18,15 @@
 
 | 文档 | 内容 | 何时读 |
 | --- | --- | --- |
-| [reference/spec.md](reference/spec.md) | 现行架构契约：脚本语义、命令解析、统一准入 `AllowExec`、虚拟资源、包布局 | 改运行时或命令策略边界前必读；契约变化需同轮更新 |
-| [reference/threat-model.md](reference/threat-model.md) | 威胁模型与边界：vsh 不是 OS 沙箱，能力由调用方注入 | 评估安全语义、接入新能力前 |
+| [reference/spec.md](reference/spec.md) | 现行架构契约：脚本语义、命令解析、命令分发、注入能力与执行预算、包布局 | 改运行时或命令边界前必读；契约变化需同轮更新 |
+| [reference/threat-model.md](reference/threat-model.md) | 威胁模型与边界：vsh 不是 OS 沙箱，也不做授权，能力由调用方注入 | 评估安全语义、接入新能力前 |
 
 ## development
 
 | 文档 | 内容 | 何时读 |
 | --- | --- | --- |
 | [development/todo.md](development/todo.md) | 未完成工作（跨平台验证、测试环境限制） | 评估计划与验证缺口时；已完成事实不写在这里 |
+| [development/benchmarks.md](development/benchmarks.md) | `bench/` 独立 module 的能力性能基准：目标设计、已完成的 100 用例 P0+P1 与 16 用例执行栈对照、可选 P2 与正式基线 | 运行、实施或扩展性能基准时 |
 
 ## 随代码的子文档
 

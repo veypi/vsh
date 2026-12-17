@@ -9,7 +9,7 @@ import (
 	"time"
 
 	vsh "github.com/veypi/vsh"
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 )
 
 func TestGrepWorksInPipelineFromStdin(t *testing.T) {
@@ -858,13 +858,9 @@ func TestWCFiles0FromReportsSourceReadErrorsAndMixedEntries(t *testing.T) {
 func TestWCFiles0FromStreamingHonorsMaxFileBytes(t *testing.T) {
 	t.Parallel()
 	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxFileBytes: 12,
-			},
-		}),
+		Limits: limits.Limits{
+			MaxFileBytes: 12,
+		},
 	})
 
 	result := mustExecSession(t, session, strings.Join([]string{
@@ -887,13 +883,9 @@ func TestWCFiles0FromStreamingHonorsMaxFileBytes(t *testing.T) {
 func TestWCFiles0FromMaterializedReportsMaxFileBytes(t *testing.T) {
 	t.Parallel()
 	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxFileBytes: 5,
-			},
-		}),
+		Limits: limits.Limits{
+			MaxFileBytes: 5,
+		},
 	})
 
 	result := mustExecSession(t, session, strings.Join([]string{

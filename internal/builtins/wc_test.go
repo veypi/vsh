@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 )
 
 func TestWCPathStreamPreservesRegularFiles0Width(t *testing.T) {
@@ -25,10 +24,6 @@ func TestWCPathStreamPreservesRegularFiles0Width(t *testing.T) {
 		Stdout:     &stdout,
 		Stderr:     &stderr,
 		FileSystem: mem,
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-		}),
 	})
 
 	opts := wcOptions{

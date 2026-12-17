@@ -135,13 +135,3 @@ func DefaultRegistry() *commands.Registry {
 	}
 	return commands.NewRegistry(cmds...)
 }
-
-func EnsureNetworkCommands(registry commands.CommandRegistry) error {
-	if registry == nil {
-		return nil
-	}
-	if _, ok := registry.Lookup("curl"); ok {
-		return nil
-	}
-	return registry.Register(NewCurl())
-}

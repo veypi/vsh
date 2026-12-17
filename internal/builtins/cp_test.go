@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func TestCPSupportsParityFlagsIsolated(t *testing.T) {
@@ -103,13 +101,7 @@ func TestCPNoDereferencePreservesSourceSymlink(t *testing.T) {
 
 func TestCPDereferenceCommandLineAppliesToAllSources(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo one > /tmp/target1.txt\n" +
@@ -191,13 +183,7 @@ func TestCPSupportsHardLinkModeAndSameFileNoop(t *testing.T) {
 
 func TestCPHardLinkModeDoesNotNoopWhenDestinationIsSymlinkToSource(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo new > /tmp/src.txt\n" +
@@ -263,13 +249,7 @@ func TestCPSupportsSymbolicLinkMode(t *testing.T) {
 
 func TestCPSymbolicLinkModeDoesNotUseSameFileShortcutForDestinationSymlink(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo payload > /tmp/src.txt\n" +
@@ -327,13 +307,7 @@ func TestCPRejectsConflictingLinkModes(t *testing.T) {
 
 func TestCPSymbolicLinkModeNormalizesRelativeTargetsAcrossDirectories(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "cd /tmp\n" +
@@ -356,13 +330,7 @@ func TestCPSymbolicLinkModeNormalizesRelativeTargetsAcrossDirectories(t *testing
 
 func TestCPSymbolicLinkModeResolvesRelativeTargetsFromRealDestinationDir(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "cd /tmp\n" +
@@ -797,13 +765,7 @@ func TestCPInteractiveNoContinuesToLaterSources(t *testing.T) {
 
 func TestCPAttributesOnlyPreservesDataAndCanReplaceWithSymlink(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "cd /tmp\n" +

@@ -9,7 +9,6 @@ import (
 
 	"github.com/veypi/vsh/commands"
 	"github.com/veypi/vsh/internal/builtins"
-	"github.com/veypi/vsh/policy"
 )
 
 type subexecProbe struct{}
@@ -52,10 +51,6 @@ func (c *subexecProbe) Run(ctx context.Context, inv *commands.Invocation) error 
 		result, err = inv.Exec(ctx, &commands.ExecutionRequest{
 			Command: []string{"cp", "note.txt", "nested.txt"},
 		})
-	case "deny":
-		result, err = inv.Exec(ctx, &commands.ExecutionRequest{
-			Command: []string{"cat", "/denied.txt"},
-		})
 	case "missing":
 		result, err = inv.Exec(ctx, &commands.ExecutionRequest{
 			Command: []string{"definitely-missing-command"},
@@ -81,7 +76,7 @@ func (c *subexecProbe) Run(ctx context.Context, inv *commands.Invocation) error 
 			return err
 		}
 	}
-	if inv.Args[0] == "deny" || inv.Args[0] == "missing" {
+	if inv.Args[0] == "missing" {
 		if _, err := fmt.Fprintf(inv.Stdout, "exit=%d\n", result.ExitCode); err != nil {
 			return err
 		}
@@ -127,40 +122,6 @@ func TestInvocationExecUsesSameSessionFilesystem(t *testing.T) {
 	}
 	if got, want := result.Stdout, "nested\n"; got != want {
 		t.Fatalf("Stdout = %q, want %q", got, want)
-	}
-}
-
-func TestInvocationExecStaysWithinSessionPolicyBoundary(t *testing.T) {
-	t.Parallel()
-	registry := registryWithSubexecProbe(t)
-	rt := newRuntime(t, &Config{
-		Registry: registry,
-		Policy: policy.NewStatic(&policy.Config{
-			AllowedCommands: []string{"subexecprobe"},
-			ReadRoots:       []string{"/"},
-			WriteRoots:      []string{"/"},
-			Limits: policy.Limits{
-				MaxStdoutBytes: 1 << 20,
-				MaxStderrBytes: 1 << 20,
-				MaxFileBytes:   8 << 20,
-			},
-		}),
-	})
-
-	result, err := rt.Run(context.Background(), &ExecutionRequest{
-		Script: "subexecprobe deny\n",
-	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-	if result.ExitCode != 0 {
-		t.Fatalf("ExitCode = %d, want 0; stderr=%q", result.ExitCode, result.Stderr)
-	}
-	if !strings.Contains(result.Stdout, "exit=126") {
-		t.Fatalf("Stdout = %q, want nested policy denial exit code", result.Stdout)
-	}
-	if !strings.Contains(result.Stderr, `command "cat" denied`) {
-		t.Fatalf("Stderr = %q, want nested policy denial message", result.Stderr)
 	}
 }
 

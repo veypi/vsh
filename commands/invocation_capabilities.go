@@ -3,7 +3,6 @@ package commands
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	stdfs "io/fs"
 	"maps"
@@ -11,14 +10,24 @@ import (
 	"time"
 
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/network"
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 	"github.com/veypi/vsh/trace"
 )
 
-// FetchFunc performs a network request through the runtime-owned network
-// capability.
-type FetchFunc func(context.Context, *network.Request) (*network.Response, error)
+// File access actions recorded in trace events. They describe what a command
+// attempted and carry no authorization meaning: whether an operation is
+// permitted is decided solely by the injected filesystem.
+const (
+	fileActionRead     = "read"
+	fileActionWrite    = "write"
+	fileActionStat     = "stat"
+	fileActionLstat    = "lstat"
+	fileActionReadlink = "readlink"
+	fileActionReadDir  = "readdir"
+	fileActionMkdir    = "mkdir"
+	fileActionRemove   = "remove"
+	fileActionRename   = "rename"
+)
 
 // InvocationOptions describes the capability set used to build an [Invocation].
 //
@@ -36,8 +45,7 @@ type InvocationOptions struct {
 	Now                   func() time.Time
 	SetTime               func(time.Time) error
 	FileSystem            gbfs.FileSystem
-	Network               network.Client
-	Policy                policy.Policy
+	Limits                limits.Limits
 	Trace                 trace.Recorder
 	Exec                  func(context.Context, *ExecutionRequest) (*ExecutionResult, error)
 	Interact              func(context.Context, *InteractiveRequest) (*InteractiveResult, error)
@@ -47,15 +55,14 @@ type InvocationOptions struct {
 	ResultAttrs           *ResultAttrs
 }
 
-// CommandFS exposes filesystem operations with vsh policy checks and file
-// access tracing applied automatically.
+// CommandFS resolves command paths against the invocation's working directory,
+// forwards every operation to the injected filesystem, and records file access
+// tracing. It performs no authorization of its own.
 type CommandFS struct {
 	cwd    string
 	fsys   gbfs.FileSystem
-	pol    policy.Policy
 	trace  trace.Recorder
-	stderr io.Writer
-	limits policy.Limits
+	limits limits.Limits
 }
 
 // NewInvocation constructs an [Invocation] from explicit capabilities.
@@ -87,24 +94,15 @@ func NewInvocation(opts *InvocationOptions) *Invocation {
 		LookupCommand:         opts.LookupCommand,
 		GetRegisteredCommands: getCommands,
 		WalkPolicy:            opts.WalkPolicy,
+		Limits:                opts.Limits,
 		resultAttrs:           resultAttrs,
 		trace:                 opts.Trace,
-	}
-	if opts.Policy != nil {
-		inv.Limits = opts.Policy.Limits()
 	}
 	inv.FS = &CommandFS{
 		cwd:    inv.Cwd,
 		fsys:   opts.FileSystem,
-		pol:    opts.Policy,
 		trace:  opts.Trace,
-		stderr: opts.Stderr,
-		limits: inv.Limits,
-	}
-	if opts.Network != nil {
-		inv.Fetch = func(ctx context.Context, req *network.Request) (*network.Response, error) {
-			return opts.Network.Do(ctx, req)
-		}
+		limits: opts.Limits,
 	}
 	return inv
 }
@@ -117,9 +115,9 @@ func (fs *CommandFS) Resolve(name string) string {
 	return gbfs.Resolve(fs.cwd, name)
 }
 
-// Open opens name for reading after enforcing read policy.
+// Open opens name for reading.
 func (fs *CommandFS) Open(ctx context.Context, name string) (gbfs.File, error) {
-	abs, err := fs.prepare(ctx, policy.FileActionRead, name)
+	abs, err := fs.prepare(fileActionRead, name)
 	if err != nil {
 		return nil, err
 	}
@@ -130,8 +128,7 @@ func (fs *CommandFS) Open(ctx context.Context, name string) (gbfs.File, error) {
 	return file, nil
 }
 
-// ReadFile reads the entire file contents of name while enforcing read policy
-// and MaxFileBytes.
+// ReadFile reads the entire file contents of name while enforcing MaxFileBytes.
 func (fs *CommandFS) ReadFile(ctx context.Context, name string) ([]byte, error) {
 	file, err := fs.Open(ctx, name)
 	if err != nil {
@@ -142,17 +139,16 @@ func (fs *CommandFS) ReadFile(ctx context.Context, name string) ([]byte, error) 
 	return readAllWithLimit(ctx, file, fs.maxFileBytes())
 }
 
-// OpenFile opens name with the supplied flags after enforcing the necessary
-// read and write policy checks.
+// OpenFile opens name with the supplied flags.
 func (fs *CommandFS) OpenFile(ctx context.Context, name string, flag int, perm stdfs.FileMode) (gbfs.File, error) {
 	abs := fs.Resolve(name)
 	if canRead := flag&(os.O_WRONLY|os.O_RDWR) != os.O_WRONLY; canRead {
-		if err := fs.check(ctx, policy.FileActionRead, abs); err != nil {
+		if err := fs.check(fileActionRead, abs); err != nil {
 			return nil, err
 		}
 	}
 	if openFileHasWriteIntent(flag) {
-		if err := fs.check(ctx, policy.FileActionWrite, abs); err != nil {
+		if err := fs.check(fileActionWrite, abs); err != nil {
 			return nil, err
 		}
 	}
@@ -170,23 +166,9 @@ func openFileHasWriteIntent(flag int) bool {
 	return flag&(os.O_APPEND|os.O_CREATE|os.O_TRUNC) != 0
 }
 
-// Stat returns file info for name after enforcing stat policy.
+// Stat returns file info for name.
 func (fs *CommandFS) Stat(ctx context.Context, name string) (stdfs.FileInfo, error) {
-	abs, err := fs.prepare(ctx, policy.FileActionStat, name)
-	if err != nil {
-		return nil, err
-	}
-	info, err := fs.raw().Stat(ctx, abs)
-	if err != nil {
-		return nil, wrapCommandError(err)
-	}
-	return info, nil
-}
-
-// StatQuiet returns file info for name after enforcing stat policy without
-// emitting policy denials to stderr. This is intended for speculative probes.
-func (fs *CommandFS) StatQuiet(ctx context.Context, name string) (stdfs.FileInfo, error) {
-	abs, err := fs.prepareQuiet(ctx, policy.FileActionStat, name)
+	abs, err := fs.prepare(fileActionStat, name)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +181,7 @@ func (fs *CommandFS) StatQuiet(ctx context.Context, name string) (stdfs.FileInfo
 
 // Lstat returns file info for name without following the final path element.
 func (fs *CommandFS) Lstat(ctx context.Context, name string) (stdfs.FileInfo, error) {
-	abs, err := fs.prepare(ctx, policy.FileActionLstat, name)
+	abs, err := fs.prepare(fileActionLstat, name)
 	if err != nil {
 		return nil, err
 	}
@@ -210,9 +192,9 @@ func (fs *CommandFS) Lstat(ctx context.Context, name string) (stdfs.FileInfo, er
 	return info, nil
 }
 
-// ReadDir reads directory entries for name after enforcing readdir policy.
+// ReadDir reads directory entries for name.
 func (fs *CommandFS) ReadDir(ctx context.Context, name string) ([]stdfs.DirEntry, error) {
-	abs, err := fs.prepare(ctx, policy.FileActionReadDir, name)
+	abs, err := fs.prepare(fileActionReadDir, name)
 	if err != nil {
 		return nil, err
 	}
@@ -223,10 +205,9 @@ func (fs *CommandFS) ReadDir(ctx context.Context, name string) ([]stdfs.DirEntry
 	return entries, nil
 }
 
-// Readlink reads the target of the symlink at name after enforcing readlink
-// policy.
+// Readlink reads the target of the symlink at name.
 func (fs *CommandFS) Readlink(ctx context.Context, name string) (string, error) {
-	abs, err := fs.prepare(ctx, policy.FileActionReadlink, name)
+	abs, err := fs.prepare(fileActionReadlink, name)
 	if err != nil {
 		return "", err
 	}
@@ -237,9 +218,9 @@ func (fs *CommandFS) Readlink(ctx context.Context, name string) (string, error) 
 	return target, nil
 }
 
-// Realpath resolves name to its canonical path after enforcing stat policy.
+// Realpath resolves name to its canonical path as reported by the filesystem.
 func (fs *CommandFS) Realpath(ctx context.Context, name string) (string, error) {
-	abs, err := fs.prepare(ctx, policy.FileActionStat, name)
+	abs, err := fs.prepare(fileActionStat, name)
 	if err != nil {
 		return "", err
 	}
@@ -250,10 +231,9 @@ func (fs *CommandFS) Realpath(ctx context.Context, name string) (string, error) 
 	return resolved, nil
 }
 
-// Symlink creates linkName pointing at target after enforcing write policy for
-// the new link path.
+// Symlink creates linkName pointing at target.
 func (fs *CommandFS) Symlink(ctx context.Context, target, linkName string) error {
-	linkAbs, err := fs.prepare(ctx, policy.FileActionWrite, linkName)
+	linkAbs, err := fs.prepare(fileActionWrite, linkName)
 	if err != nil {
 		return err
 	}
@@ -264,14 +244,13 @@ func (fs *CommandFS) Symlink(ctx context.Context, target, linkName string) error
 	return nil
 }
 
-// Link creates a hard link from oldName to newName after enforcing the relevant
-// read and write policy checks.
+// Link creates a hard link from oldName to newName.
 func (fs *CommandFS) Link(ctx context.Context, oldName, newName string) error {
-	oldAbs, err := fs.prepare(ctx, policy.FileActionRead, oldName)
+	oldAbs, err := fs.prepare(fileActionRead, oldName)
 	if err != nil {
 		return err
 	}
-	newAbs, err := fs.prepare(ctx, policy.FileActionWrite, newName)
+	newAbs, err := fs.prepare(fileActionWrite, newName)
 	if err != nil {
 		return err
 	}
@@ -282,9 +261,9 @@ func (fs *CommandFS) Link(ctx context.Context, oldName, newName string) error {
 	return nil
 }
 
-// Chown changes file ownership after enforcing write policy.
+// Chown changes file ownership.
 func (fs *CommandFS) Chown(ctx context.Context, name string, uid, gid uint32, follow bool) error {
-	abs, err := fs.prepare(ctx, policy.FileActionWrite, name)
+	abs, err := fs.prepare(fileActionWrite, name)
 	if err != nil {
 		return err
 	}
@@ -295,9 +274,9 @@ func (fs *CommandFS) Chown(ctx context.Context, name string, uid, gid uint32, fo
 	return nil
 }
 
-// Chmod changes file mode bits after enforcing write policy.
+// Chmod changes file mode bits.
 func (fs *CommandFS) Chmod(ctx context.Context, name string, mode stdfs.FileMode) error {
-	abs, err := fs.prepare(ctx, policy.FileActionWrite, name)
+	abs, err := fs.prepare(fileActionWrite, name)
 	if err != nil {
 		return err
 	}
@@ -312,9 +291,9 @@ type lchtimesCapable interface {
 	Lchtimes(context.Context, string, time.Time, time.Time) error
 }
 
-// Chtimes updates file timestamps after enforcing write policy.
+// Chtimes updates file timestamps.
 func (fs *CommandFS) Chtimes(ctx context.Context, name string, atime, mtime time.Time) error {
-	abs, err := fs.prepare(ctx, policy.FileActionWrite, name)
+	abs, err := fs.prepare(fileActionWrite, name)
 	if err != nil {
 		return err
 	}
@@ -326,7 +305,7 @@ func (fs *CommandFS) Chtimes(ctx context.Context, name string, atime, mtime time
 
 // Lchtimes updates file timestamps without following the final symlink.
 func (fs *CommandFS) Lchtimes(ctx context.Context, name string, atime, mtime time.Time) error {
-	abs, err := fs.prepare(ctx, policy.FileActionWrite, name)
+	abs, err := fs.prepare(fileActionWrite, name)
 	if err != nil {
 		return err
 	}
@@ -340,9 +319,9 @@ func (fs *CommandFS) Lchtimes(ctx context.Context, name string, atime, mtime tim
 	return nil
 }
 
-// MkdirAll creates name and any missing parents after enforcing mkdir policy.
+// MkdirAll creates name and any missing parents.
 func (fs *CommandFS) MkdirAll(ctx context.Context, name string, perm stdfs.FileMode) error {
-	abs, err := fs.prepare(ctx, policy.FileActionMkdir, name)
+	abs, err := fs.prepare(fileActionMkdir, name)
 	if err != nil {
 		return err
 	}
@@ -353,9 +332,9 @@ func (fs *CommandFS) MkdirAll(ctx context.Context, name string, perm stdfs.FileM
 	return nil
 }
 
-// Mkfifo creates a named pipe after enforcing write policy.
+// Mkfifo creates a named pipe.
 func (fs *CommandFS) Mkfifo(ctx context.Context, name string, perm stdfs.FileMode) error {
-	abs, err := fs.prepare(ctx, policy.FileActionWrite, name)
+	abs, err := fs.prepare(fileActionWrite, name)
 	if err != nil {
 		return err
 	}
@@ -370,9 +349,9 @@ func (fs *CommandFS) Mkfifo(ctx context.Context, name string, perm stdfs.FileMod
 	return nil
 }
 
-// Remove removes name after enforcing remove policy.
+// Remove removes name.
 func (fs *CommandFS) Remove(ctx context.Context, name string, recursive bool) error {
-	abs, err := fs.prepare(ctx, policy.FileActionRemove, name)
+	abs, err := fs.prepare(fileActionRemove, name)
 	if err != nil {
 		return err
 	}
@@ -383,14 +362,13 @@ func (fs *CommandFS) Remove(ctx context.Context, name string, recursive bool) er
 	return nil
 }
 
-// Rename renames oldName to newName after enforcing rename policy for both
-// paths.
+// Rename renames oldName to newName.
 func (fs *CommandFS) Rename(ctx context.Context, oldName, newName string) error {
-	oldAbs, err := fs.prepare(ctx, policy.FileActionRename, oldName)
+	oldAbs, err := fs.prepare(fileActionRename, oldName)
 	if err != nil {
 		return err
 	}
-	newAbs, err := fs.prepare(ctx, policy.FileActionRename, newName)
+	newAbs, err := fs.prepare(fileActionRename, newName)
 	if err != nil {
 		return err
 	}
@@ -426,52 +404,37 @@ func (fs *CommandFS) maxFileBytes() int64 {
 	return fs.limits.MaxFileBytes
 }
 
-func (fs *CommandFS) prepare(ctx context.Context, action policy.FileAction, name string) (string, error) {
+func (fs *CommandFS) prepare(action, name string) (string, error) {
 	abs := fs.Resolve(name)
-	if err := fs.check(ctx, action, abs); err != nil {
+	if err := fs.check(action, abs); err != nil {
 		return "", err
 	}
 	return abs, nil
 }
 
-func (fs *CommandFS) prepareQuiet(ctx context.Context, action policy.FileAction, name string) (string, error) {
-	abs := fs.Resolve(name)
-	if err := fs.checkQuiet(ctx, action, abs); err != nil {
-		return "", err
-	}
-	return abs, nil
-}
-
-func (fs *CommandFS) check(ctx context.Context, action policy.FileAction, abs string) error {
-	return fs.checkWithStderr(ctx, action, abs, true)
-}
-
-func (fs *CommandFS) checkQuiet(ctx context.Context, action policy.FileAction, abs string) error {
-	return fs.checkWithStderr(ctx, action, abs, false)
-}
-
-func (fs *CommandFS) checkWithStderr(ctx context.Context, action policy.FileAction, abs string, emitStderr bool) error {
+func (fs *CommandFS) check(action, abs string) error {
 	if fs == nil || fs.fsys == nil {
 		return &ExitError{Code: 1, Err: errors.New("command filesystem not available")}
-	}
-	if err := policy.CheckPath(ctx, fs.pol, fs.fsys, action, abs); err != nil {
-		recordPolicyDenied(fs.trace, err, action, abs, "", exitCodeForError(err))
-		if emitStderr && fs.stderr != nil {
-			_, _ = fmt.Fprintln(fs.stderr, err)
-		}
-		return &ExitError{Code: exitCodeForError(err), Err: err}
 	}
 	if fs.trace != nil {
 		fs.trace.Record(&trace.Event{
 			Kind: trace.EventFileAccess,
 			File: &trace.FileEvent{
-				Action: string(action),
+				Action: action,
 				Path:   abs,
 			},
 		})
 	}
 	return nil
 }
+
+// fsDiagnostic 让解释器把注入 FS 的错误打印到 stderr（拒绝与失败不静默），
+// 同时保留原始错误链，供命令用 errors.Is 自行判定。
+type fsDiagnostic struct{ err error }
+
+func (e *fsDiagnostic) Error() string            { return e.err.Error() }
+func (e *fsDiagnostic) Unwrap() error            { return e.err }
+func (e *fsDiagnostic) StderrDiagnostic() string { return e.err.Error() }
 
 func wrapCommandError(err error) error {
 	if err == nil {
@@ -481,7 +444,7 @@ func wrapCommandError(err error) error {
 	if errors.As(err, &exitErr) {
 		return err
 	}
-	return &ExitError{Code: 1, Err: err}
+	return &ExitError{Code: exitCodeForError(err), Err: &fsDiagnostic{err: err}}
 }
 
 func cloneEnv(src map[string]string) map[string]string {

@@ -7,66 +7,40 @@ import (
 	"github.com/veypi/vsh/commands"
 	"github.com/veypi/vsh/host"
 	"github.com/veypi/vsh/internal/builtins"
+	"github.com/veypi/vsh/limits"
 	"github.com/veypi/vsh/network"
-	"github.com/veypi/vsh/policy"
 	"github.com/veypi/vsh/shell/analysis"
 )
 
-// Method identifies an HTTP method that is allowed by the sandbox network
-// policy.
-type Method = network.Method
-
-const (
-	// MethodGet allows HTTP GET requests.
-	MethodGet = network.MethodGet
-	// MethodHead allows HTTP HEAD requests.
-	MethodHead = network.MethodHead
-	// MethodPost allows HTTP POST requests.
-	MethodPost = network.MethodPost
-	// MethodPut allows HTTP PUT requests.
-	MethodPut = network.MethodPut
-	// MethodDelete allows HTTP DELETE requests.
-	MethodDelete = network.MethodDelete
-	// MethodPatch allows HTTP PATCH requests.
-	MethodPatch = network.MethodPatch
-	// MethodOptions allows HTTP OPTIONS requests.
-	MethodOptions = network.MethodOptions
-)
-
-// NetworkConfig controls the built-in HTTP client that powers curl inside the
-// sandbox.
-//
-// All fields are optional except that some form of URL allowlist is required at
-// runtime. Empty AllowedMethods defaults to GET and HEAD. Zero-valued limits use
-// the network package defaults.
-type NetworkConfig = network.Config
+// Limits is an execution-resource budget, independent of authorization.
+type Limits = limits.Limits
 
 // Config describes the complete vsh runtime configuration.
 //
-// The zero value is useful: it creates the default in-memory sandbox rooted at
-// /home/agent with the default command registry and the default static policy.
+// The zero value is useful: it creates the default in-memory filesystem rooted at
+// /home/agent with the default command registry and the default resource limits.
 //
 // Most callers should prefer [New] with a small number of option helpers such
-// as [WithWorkspace], [WithHTTPAccess], [WithRegistry], or [WithBaseEnv]. This
+// as [WithWorkspace], [WithRegistry], [WithLimits], or [WithBaseEnv]. This
 // struct is provided for callers that want to construct a configuration value
 // explicitly before handing it to [WithConfig].
+//
+// vsh is a shell executor, not a sandbox: it holds no filesystem, command, or
+// network authorization. What a script can reach is decided entirely by the
+// filesystem instance and the commands the caller injects.
 type Config struct {
-	// FileSystem controls how each session gets its sandbox filesystem and what
+	// FileSystem controls how each session gets its filesystem and what
 	// working directory new sessions start in.
 	FileSystem FileSystemConfig
 
-	// Registry contains the commands that can be executed inside the sandbox.
-	// When nil, the default built-in registry is used.
+	// Registry contains the commands that can be executed. When nil, the
+	// default built-in registry is used. Unregistered commands are reported as
+	// not found; vsh never falls through to host programs on its own.
 	Registry commands.CommandRegistry
 
-	// Policy governs path access, command limits, and other sandbox checks.
-	// When nil, the default static policy is used.
-	Policy policy.Policy
-
-	// LimitOverrides overrides selected runtime limits without replacing the
-	// active policy. Zero-valued fields leave the underlying policy/defaults
-	// unchanged.
-	LimitOverrides policy.Limits
+	// Limits bounds shell execution and command input materialization. It does
+	// not authorize filesystem, command, or network access.
+	Limits Limits
 
 	// BaseEnv provides the base environment visible to each execution before any
 	// per-request environment overrides are applied.
@@ -76,14 +50,6 @@ type Config struct {
 	// base environment defaults visible to the runtime. When nil, vsh uses its
 	// internal virtual host adapter.
 	Host host.Adapter
-
-	// Network configures the built-in HTTP client used by the curl command. When
-	// nil and NetworkClient is also nil, curl is not registered in the sandbox.
-	Network *NetworkConfig
-
-	// NetworkClient replaces the built-in HTTP client. This is the advanced
-	// escape hatch for tests and custom transports.
-	NetworkClient network.Client
 
 	// Tracing controls structured execution events. Tracing is off by default.
 	// When enabled, [ExecutionResult.Events] is populated for non-interactive
@@ -104,9 +70,8 @@ type Config struct {
 	// Nil leaves executable files without a command implementation.
 	FileCommands commands.FileCommandResolver
 
-	// WalkPolicy optionally gates recursive walks (rg / grep -r / find / du /
-	// chmod -R …): denied roots are refused and concurrent walks are limited.
-	// Nil applies no restriction.
+	// WalkPolicy optionally limits concurrent recursive walks (rg / grep -r /
+	// find / du / chmod -R …). Nil applies no restriction.
 	WalkPolicy *commands.WalkPolicy
 
 	// PreserveANSI keeps ANSI escape sequences (colors, hyperlinks, cursor
@@ -124,17 +89,17 @@ type Option func(*Config) error
 
 // New constructs a runtime from the provided options.
 //
-// When called with no options, New returns the default sandbox runtime:
+// When called with no options, New returns the default runtime:
 //
 //   - an isolated in-memory filesystem rooted at /home/agent
 //   - the built-in command registry
 //   - the default in-tree shell core
-//   - the default static policy and resource limits
-//   - no network access
+//   - the default resource limits
+//   - no network access (curl is not registered)
 //
-// Use [WithWorkspace] to mount a real host directory, [WithHTTPAccess] or
-// [WithNetwork] to enable curl, and [WithRegistry], [WithPolicy], or
-// [WithFileSystem] when you need lower-level control.
+// Use [WithWorkspace] to mount a real host directory, [WithRegistry] to supply
+// the command table (including a curl bound to a [network.Client] via
+// [NewCurl]), and [WithFileSystem] when you need lower-level control.
 func New(opts ...Option) (*Runtime, error) {
 	cfg, err := resolveConfig(opts)
 	if err != nil {
@@ -144,19 +109,7 @@ func New(opts ...Option) (*Runtime, error) {
 	if cfg.Registry == nil {
 		cfg.Registry = builtins.DefaultRegistry()
 	}
-	if cfg.NetworkClient == nil && cfg.Network != nil {
-		client, err := network.New(cfg.Network)
-		if err != nil {
-			return nil, err
-		}
-		cfg.NetworkClient = client
-	}
-	if cfg.NetworkClient != nil {
-		if err := builtins.EnsureNetworkCommands(cfg.Registry); err != nil {
-			return nil, err
-		}
-	}
-	defaultLimits := mergeLimits(policy.Limits{
+	defaultLimits := Limits{
 		MaxCommandCount:      10000,
 		MaxGlobOperations:    100000,
 		MaxLoopIterations:    10000,
@@ -164,23 +117,8 @@ func New(opts ...Option) (*Runtime, error) {
 		MaxStdoutBytes:       1 << 20,
 		MaxStderrBytes:       1 << 20,
 		MaxFileBytes:         8 << 20,
-	}, cfg.LimitOverrides)
-	if cfg.Policy == nil {
-		allowedCommands := append([]string(nil), cfg.Registry.Names()...)
-		allowedCommands = append(allowedCommands, commands.ShellBuiltinNames()...)
-		cfg.Policy = policy.NewStatic(&policy.Config{
-			AllowedCommands: allowedCommands,
-			ReadRoots:       []string{"/"},
-			WriteRoots:      []string{"/"},
-			Limits:          defaultLimits,
-			SymlinkMode:     policy.SymlinkDeny,
-		})
-	} else if cfg.LimitOverrides != (policy.Limits{}) {
-		cfg.Policy = limitOverridePolicy{
-			base:   cfg.Policy,
-			limits: mergeLimits(cfg.Policy.Limits(), cfg.LimitOverrides),
-		}
 	}
+	cfg.Limits = mergeLimits(defaultLimits, cfg.Limits)
 	if cfg.Host == nil {
 		cfg.Host = newVirtualHost()
 	}
@@ -212,7 +150,16 @@ func resolveConfig(opts []Option) (Config, error) {
 // DefaultRegistry returns a registry populated with vsh's built-in commands.
 //
 // Callers can register additional custom commands onto the returned registry
-// before passing it to [WithRegistry].
+// before passing it to [WithRegistry]. Network access is opt-in: register
+// [NewCurl] with the client that should carry the caller's network rules.
 func DefaultRegistry() *commands.Registry {
 	return builtins.DefaultRegistry()
+}
+
+// NewCurl returns the built-in curl command bound to client.
+//
+// The client is the single authority for what curl may reach; vsh itself holds
+// no URL allowlist or network configuration.
+func NewCurl(client network.Client) commands.Command {
+	return builtins.NewCurl(client)
 }

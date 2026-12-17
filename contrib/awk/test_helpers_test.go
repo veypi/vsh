@@ -13,7 +13,6 @@ import (
 	gbruntime "github.com/veypi/vsh"
 	"github.com/veypi/vsh/commands"
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 )
 
 func newAWKRegistry(tb testing.TB) *commands.Registry {
@@ -99,7 +98,6 @@ func runAWKCommand(tb testing.TB, opts *awkCommandOptions) awkCommandResult {
 		Stdout:     stdoutWriter,
 		Stderr:     &stderr,
 		FileSystem: mem,
-		Policy:     policy.NewStatic(&policy.Config{}),
 	}
 	if !opts.Now.IsZero() {
 		fixedNow := opts.Now

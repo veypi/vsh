@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/veypi/vsh/policy"
 	"golang.org/x/crypto/blake2b"
 )
 
@@ -330,7 +329,7 @@ func (c *checksumSum) runDigestMode(ctx context.Context, inv *Invocation, opts c
 	for _, name := range opts.files {
 		data, err := c.readDigestInput(ctx, inv, name)
 		if err != nil {
-			if policy.IsDenied(err) {
+			if errors.Is(err, stdfs.ErrPermission) {
 				return err
 			}
 			c.reportOpenError(inv.Stderr, name, err)
@@ -356,7 +355,7 @@ func (c *checksumSum) runCheckMode(ctx context.Context, inv *Invocation, opts ch
 	for _, name := range opts.files {
 		data, displayName, err := c.readChecksumList(ctx, inv, name)
 		if err != nil {
-			if policy.IsDenied(err) {
+			if errors.Is(err, stdfs.ErrPermission) {
 				return err
 			}
 			c.reportOpenError(inv.Stderr, displayName, err)
@@ -364,7 +363,7 @@ func (c *checksumSum) runCheckMode(ctx context.Context, inv *Invocation, opts ch
 			continue
 		}
 		if err := c.verifyChecksumList(ctx, inv, opts, displayName, data); err != nil {
-			if policy.IsDenied(err) {
+			if errors.Is(err, stdfs.ErrPermission) {
 				return err
 			}
 			failed = true
@@ -517,7 +516,7 @@ func (c *checksumSum) processChecksumLine(ctx context.Context, inv *Invocation, 
 
 	data, err := c.readVerifyTarget(ctx, inv, name)
 	if err != nil {
-		if policy.IsDenied(err) {
+		if errors.Is(err, stdfs.ErrPermission) {
 			return checksumLineFailedOpen
 		}
 		if opts.ignoreMissing && errorsIsNotExist(err) {

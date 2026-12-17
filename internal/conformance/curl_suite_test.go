@@ -20,6 +20,25 @@ func newCurlSuiteConfig(t *testing.T) SuiteConfig {
 	t.Cleanup(server.Close)
 
 	baseURL := server.URL
+
+	client, err := network.New(&network.Config{
+		AllowedURLPrefixes: []string{baseURL + "/"},
+		AllowedMethods: []network.Method{
+			network.MethodGet,
+			network.MethodHead,
+			network.MethodPost,
+			network.MethodPut,
+		},
+		DenyPrivateRanges: false,
+	})
+	if err != nil {
+		t.Fatalf("network.New() error = %v", err)
+	}
+	registry := vsh.DefaultRegistry()
+	if err := registry.Register(vsh.NewCurl(client)); err != nil {
+		t.Fatalf("Register(curl) error = %v", err)
+	}
+
 	return SuiteConfig{
 		Name:         "curl",
 		SpecDir:      "curl",
@@ -34,16 +53,7 @@ func newCurlSuiteConfig(t *testing.T) SuiteConfig {
 			"curl": curlPath,
 		},
 		GBashConfig: &vsh.Config{
-			Network: &network.Config{
-				AllowedURLPrefixes: []string{baseURL + "/"},
-				AllowedMethods: []network.Method{
-					network.MethodGet,
-					network.MethodHead,
-					network.MethodPost,
-					network.MethodPut,
-				},
-				DenyPrivateRanges: false,
-			},
+			Registry: registry,
 		},
 	}
 }

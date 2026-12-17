@@ -13,7 +13,6 @@ import (
 
 	"github.com/veypi/vsh/commands"
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 )
 
 type timeoutProbe struct{}
@@ -121,7 +120,7 @@ func (c *timeoutProbe) Run(ctx context.Context, inv *commands.Invocation) error 
 
 func TestExecutionTimeoutReturns124(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{})
+	rt := newRuntimeWithLimits(t, Limits{})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script:  "while true; do :; done\n",
@@ -140,7 +139,7 @@ func TestExecutionTimeoutReturns124(t *testing.T) {
 
 func TestExecutionCancellationReturns130(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{})
+	rt := newRuntimeWithLimits(t, Limits{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -165,10 +164,6 @@ func TestScriptPathLoadTimeoutReturns124(t *testing.T) {
 
 	rt := newRuntime(t, &Config{
 		FileSystem: CustomFileSystem(newBlockingScriptFactory(t, "/tmp/block.sh"), defaultHomeDir),
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-		}),
 	})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
@@ -194,10 +189,6 @@ func TestScriptPathLoadCancellationReturns130(t *testing.T) {
 
 	rt := newRuntime(t, &Config{
 		FileSystem: CustomFileSystem(newBlockingScriptFactory(t, "/tmp/block.sh"), defaultHomeDir),
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-		}),
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -223,11 +214,6 @@ func TestInvocationExecTimeoutIsScopedToSubexecution(t *testing.T) {
 	t.Parallel()
 	rt := newRuntime(t, &Config{
 		Registry: registryWithCommands(t, &timeoutProbe{}),
-		Policy: policy.NewStatic(&policy.Config{
-			AllowedCommands: []string{"echo", "sleep", "timeoutprobe"},
-			ReadRoots:       []string{"/"},
-			WriteRoots:      []string{"/"},
-		}),
 	})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
@@ -247,13 +233,10 @@ func TestInvocationExecTimeoutIsScopedToSubexecution(t *testing.T) {
 	}
 }
 
-func TestRedirectPolicyDenialReturns126(t *testing.T) {
+func TestRedirectPermissionDeniedReturns126(t *testing.T) {
 	t.Parallel()
 	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{defaultHomeDir},
-			WriteRoots: []string{defaultHomeDir},
-		}),
+		FileSystem: CustomFileSystem(newDenyingFileSystem(t, "/tmp/out"), defaultHomeDir),
 	})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
@@ -263,20 +246,17 @@ func TestRedirectPolicyDenialReturns126(t *testing.T) {
 		t.Fatalf("Run() error = %v", err)
 	}
 	if result.ExitCode != 126 {
-		t.Fatalf("ExitCode = %d, want 126", result.ExitCode)
+		t.Fatalf("ExitCode = %d, want 126; stderr=%q", result.ExitCode, result.Stderr)
 	}
-	if !strings.Contains(result.Stderr, `write "/tmp/out" denied`) {
-		t.Fatalf("Stderr = %q, want redirect policy denial message", result.Stderr)
+	if !strings.Contains(result.Stderr, "permission denied") {
+		t.Fatalf("Stderr = %q, want permission-denied message", result.Stderr)
 	}
 }
 
-func TestCommandResolutionPolicyDenialReturns126(t *testing.T) {
+func TestExplicitCommandPermissionDeniedReturns126(t *testing.T) {
 	t.Parallel()
 	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{defaultHomeDir},
-			WriteRoots: []string{defaultHomeDir},
-		}),
+		FileSystem: CustomFileSystem(newDenyingFileSystem(t, "/bin/echo"), defaultHomeDir),
 	})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
@@ -286,11 +266,60 @@ func TestCommandResolutionPolicyDenialReturns126(t *testing.T) {
 		t.Fatalf("Run() error = %v", err)
 	}
 	if result.ExitCode != 126 {
-		t.Fatalf("ExitCode = %d, want 126", result.ExitCode)
+		t.Fatalf("ExitCode = %d, want 126; stderr=%q", result.ExitCode, result.Stderr)
 	}
-	if !strings.Contains(result.Stderr, `stat "/bin/echo" denied`) {
-		t.Fatalf("Stderr = %q, want command-resolution policy denial message", result.Stderr)
+	if !strings.Contains(result.Stderr, "/bin/echo: Permission denied") {
+		t.Fatalf("Stderr = %q, want permission-denied message", result.Stderr)
 	}
+}
+
+// denyingFileSystem wraps a filesystem and fails every access to the denied
+// paths with a permission error.
+type denyingFileSystem struct {
+	gbfs.FileSystem
+	denied map[string]bool
+}
+
+func newDenyingFileSystem(t testing.TB, denied ...string) gbfs.Factory {
+	t.Helper()
+
+	paths := make(map[string]bool, len(denied))
+	for _, path := range denied {
+		paths[gbfs.Clean(path)] = true
+	}
+
+	return gbfs.FactoryFunc(func(ctx context.Context) (gbfs.FileSystem, error) {
+		mem := gbfs.NewMemory()
+		if err := mem.MkdirAll(ctx, defaultHomeDir, 0o755); err != nil {
+			return nil, err
+		}
+		return &denyingFileSystem{FileSystem: mem, denied: paths}, nil
+	})
+}
+
+func (fs *denyingFileSystem) isDenied(name string) bool {
+	return fs.denied[gbfs.Clean(name)]
+}
+
+func (fs *denyingFileSystem) Open(ctx context.Context, name string) (gbfs.File, error) {
+	if fs.isDenied(name) {
+		return nil, &os.PathError{Op: "open", Path: name, Err: stdfs.ErrPermission}
+	}
+	return fs.FileSystem.Open(ctx, name)
+}
+
+func (fs *denyingFileSystem) OpenFile(ctx context.Context, name string, flag int, perm stdfs.FileMode) (gbfs.File, error) {
+	if fs.isDenied(name) {
+		return nil, &os.PathError{Op: "open", Path: name, Err: stdfs.ErrPermission}
+	}
+	return fs.FileSystem.OpenFile(ctx, name, flag, perm)
+}
+
+func (fs *denyingFileSystem) Stat(ctx context.Context, name string) (stdfs.FileInfo, error) {
+	if fs.isDenied(name) {
+		return nil, &os.PathError{Op: "stat", Path: name, Err: stdfs.ErrPermission}
+	}
+	return fs.FileSystem.Stat(ctx, name)
 }
 
 var _ commands.Command = (*timeoutProbe)(nil)

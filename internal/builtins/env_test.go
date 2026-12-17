@@ -2,7 +2,6 @@ package builtins_test
 
 import (
 	"context"
-	"github.com/veypi/vsh/policy"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,7 +97,6 @@ func TestEnvCanExecuteDoubleDashCommandAfterAssignments(t *testing.T) {
 
 	rt := newRuntime(t, &Config{
 		FileSystem: gbruntime.ReadWriteDirectoryFileSystem(root, gbruntime.ReadWriteDirectoryOptions{}),
-		Policy:     policy.NewStatic(&policy.Config{ReadRoots: []string{"/"}, WriteRoots: []string{"/"}, SymlinkMode: policy.SymlinkFollow}),
 	})
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		WorkDir: "/",
@@ -630,7 +628,6 @@ func TestEnvFollowsSymlinkCommandsFromEmptyPathEntry(t *testing.T) {
 
 	rt := newRuntime(t, &Config{
 		FileSystem: gbruntime.ReadWriteDirectoryFileSystem(root, gbruntime.ReadWriteDirectoryOptions{}),
-		Policy:     policy.NewStatic(&policy.Config{ReadRoots: []string{"/"}, WriteRoots: []string{"/"}, SymlinkMode: policy.SymlinkFollow}),
 	})
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		WorkDir: "/",
@@ -688,7 +685,6 @@ func TestEnvPreservesInvokedSymlinkNameForNestedCommands(t *testing.T) {
 
 	rt := newRuntime(t, &Config{
 		FileSystem: gbruntime.ReadWriteDirectoryFileSystem(root, gbruntime.ReadWriteDirectoryOptions{}),
-		Policy:     policy.NewStatic(&policy.Config{ReadRoots: []string{"/"}, WriteRoots: []string{"/"}, SymlinkMode: policy.SymlinkFollow}),
 	})
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		WorkDir: "/",
@@ -723,7 +719,6 @@ func TestEnvExecutesExplicitFileDespiteRegistryCollision(t *testing.T) {
 
 	rt := newRuntime(t, &Config{
 		FileSystem: gbruntime.ReadWriteDirectoryFileSystem(root, gbruntime.ReadWriteDirectoryOptions{}),
-		Policy:     policy.NewStatic(&policy.Config{ReadRoots: []string{"/"}, WriteRoots: []string{"/"}, SymlinkMode: policy.SymlinkFollow}),
 	})
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		WorkDir: "/",

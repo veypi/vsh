@@ -10,7 +10,6 @@ import (
 
 	"github.com/veypi/vsh/commands"
 	"github.com/veypi/vsh/internal/builtins"
-	"github.com/veypi/vsh/policy"
 )
 
 func newRuntime(t testing.TB, cfg *Config) *Runtime {
@@ -33,16 +32,10 @@ func newSession(t testing.TB, cfg *Config) *Session {
 	return session
 }
 
-func newRuntimeWithLimits(t testing.TB, limits policy.Limits) *Runtime {
+func newRuntimeWithLimits(t testing.TB, limits Limits) *Runtime {
 	t.Helper()
 
-	return newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits:     limits,
-		}),
-	})
+	return newRuntime(t, &Config{Limits: limits})
 }
 
 func registryWithCommands(t testing.TB, extras ...commands.Command) *commands.Registry {

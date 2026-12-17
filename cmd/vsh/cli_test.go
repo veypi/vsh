@@ -19,7 +19,6 @@ import (
 
 	"github.com/veypi/vsh"
 	"github.com/veypi/vsh/cli"
-	"github.com/veypi/vsh/policy"
 )
 
 type cliJSONTiming struct {
@@ -803,12 +802,12 @@ func TestRunCLIMaxFileBytesFlagLimitsStdinReads(t *testing.T) {
 	}
 }
 
-func TestRunCLIMaxFileBytesFlagMergesExistingLimitOverrides(t *testing.T) {
+func TestRunCLIMaxFileBytesFlagMergesExistingLimits(t *testing.T) {
 	t.Parallel()
 
 	cfg := newCLIConfig()
 	cfg.BaseOptions = []vsh.Option{
-		vsh.WithLimitOverrides(policy.Limits{MaxStdoutBytes: 3}),
+		vsh.WithLimits(vsh.Limits{MaxStdoutBytes: 3}),
 	}
 
 	var stdout strings.Builder

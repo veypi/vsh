@@ -416,9 +416,6 @@ func traceAttributes(event *vshtrace.Event) []attribute.KeyValue {
 	if event.File != nil {
 		attrs = append(attrs, fileAttributes(event.File)...)
 	}
-	if event.Policy != nil {
-		attrs = append(attrs, policyAttributes(event.Policy)...)
-	}
 	return attrs
 }
 
@@ -452,21 +449,6 @@ func fileAttributes(event *vshtrace.FileEvent) []attribute.KeyValue {
 		attribute.String("file.path", event.Path),
 		attribute.String("file.from_path", event.FromPath),
 		attribute.String("file.to_path", event.ToPath),
-	}
-}
-
-func policyAttributes(event *vshtrace.PolicyEvent) []attribute.KeyValue {
-	if event == nil {
-		return nil
-	}
-	return []attribute.KeyValue{
-		attribute.String("policy.subject", event.Subject),
-		attribute.String("policy.reason", event.Reason),
-		attribute.String("policy.action", event.Action),
-		attribute.String("policy.path", event.Path),
-		attribute.String("policy.command", event.Command),
-		attribute.Int("policy.exit_code", event.ExitCode),
-		attribute.String("policy.resolution_source", event.ResolutionSource),
 	}
 }
 

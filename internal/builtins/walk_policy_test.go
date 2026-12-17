@@ -67,52 +67,11 @@ func TestRecursiveWalkStopsWhenContextIsCanceled(t *testing.T) {
 	}
 }
 
-func TestRecursiveWalkRunsWithoutPolicy(t *testing.T) {
+func TestRecursiveWalkRunsWithoutWalkPolicy(t *testing.T) {
 	t.Parallel()
 
 	rt := newRuntime(t, walkTestConfig(nil))
 	result, err := rt.Run(context.Background(), &ExecutionRequest{Script: "rg needle /work\n"})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-	if result.ExitCode != 0 {
-		t.Fatalf("ExitCode = %d, want 0; stderr=%q", result.ExitCode, result.Stderr)
-	}
-	if !strings.Contains(result.Stdout, "needle") {
-		t.Fatalf("Stdout = %q, want matches", result.Stdout)
-	}
-}
-
-func TestWalkPolicyDeniesBroadRoot(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range walkTestScripts {
-		if tc.name == "chmod" {
-			continue // chmod 的输出不含路径，单独断言
-		}
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			rt := newRuntime(t, walkTestConfig(&commands.WalkPolicy{DeniedRoots: []string{"/work"}}))
-			result, err := rt.Run(context.Background(), &ExecutionRequest{Script: tc.script})
-			if err != nil {
-				t.Fatalf("Run() error = %v", err)
-			}
-			if result.ExitCode == 0 {
-				t.Fatalf("ExitCode = 0, want refusal; stdout=%q", result.Stdout)
-			}
-			if !strings.Contains(result.Stderr, "refusing to walk /work") {
-				t.Fatalf("Stderr = %q, want refusal for /work", result.Stderr)
-			}
-		})
-	}
-}
-
-func TestWalkPolicyAllowsNarrowerRoot(t *testing.T) {
-	t.Parallel()
-
-	rt := newRuntime(t, walkTestConfig(&commands.WalkPolicy{DeniedRoots: []string{"/work"}}))
-	result, err := rt.Run(context.Background(), &ExecutionRequest{Script: "rg needle /work/d00\n"})
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}

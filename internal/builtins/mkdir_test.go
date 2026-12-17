@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	gbruntime "github.com/veypi/vsh"
-	"github.com/veypi/vsh/policy"
 )
 
 func TestMkdirSupportsModeFlags(t *testing.T) {
@@ -161,11 +160,6 @@ func TestMkdirParentsFollowsSymlinkedDirectoryAncestorsWhenAllowed(t *testing.T)
 
 	session := newSession(t, &Config{
 		FileSystem: gbruntime.ReadWriteDirectoryFileSystem(root, gbruntime.ReadWriteDirectoryOptions{}),
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/", "/usr/bin", "/bin"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
 	})
 
 	result := mustExecSession(t, session, "mkdir -p /link/sub\nprintf 'status=%s\\n' \"$?\"\ntest -d /real/sub\nprintf 'exists=%s\\n' \"$?\"\nmkdir -p /link\nprintf 'status_link=%s\\n' \"$?\"\n")

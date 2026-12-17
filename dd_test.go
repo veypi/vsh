@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func execSessionScriptWithInput(t testing.TB, session *Session, script string, stdin []byte) *ExecutionResult {
@@ -545,7 +543,7 @@ func TestDdGNUCompatRegressions(t *testing.T) {
 		t.Parallel()
 
 		session := newSession(t, &Config{
-			LimitOverrides: policy.Limits{MaxFileBytes: 32},
+			Limits: Limits{MaxFileBytes: 32},
 		})
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()

@@ -10,7 +10,6 @@ import (
 
 	"github.com/veypi/vsh/commands"
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 )
 
 func TestRegistryDiscoveryWithoutFiles(t *testing.T) {
@@ -70,7 +69,6 @@ func TestExplicitPathAndFileCommandBoundary(t *testing.T) {
 		}), nil
 	})
 	session := newSession(t, &Config{
-		Policy:       policy.NewStatic(&policy.Config{ReadRoots: []string{"/"}, WriteRoots: []string{"/"}}),
 		FileCommands: resolver,
 	})
 	if err := session.FileSystem().MkdirAll(context.Background(), "/opt", 0755); err != nil {

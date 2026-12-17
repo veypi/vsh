@@ -10,7 +10,6 @@ import (
 
 	"github.com/veypi/vsh/commands"
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 )
 
 func TestAWKSupportsProgramFilesFieldSeparatorsAndVars(t *testing.T) {
@@ -476,7 +475,6 @@ func TestLazyAWKStdinReadsOnDemand(t *testing.T) {
 		Cwd:        "/",
 		Stdin:      stdin,
 		FileSystem: gbfs.NewMemory(),
-		Policy:     policy.NewStatic(&policy.Config{}),
 	})
 
 	reader := newLazyAWKStdin(context.Background(), inv)
@@ -516,7 +514,6 @@ func TestAWKMissingFileBeforeDashDoesNotReadStdin(t *testing.T) {
 		Stdout:     io.Discard,
 		Stderr:     io.Discard,
 		FileSystem: gbfs.NewMemory(),
-		Policy:     policy.NewStatic(&policy.Config{}),
 	})
 
 	err := NewAWK().Run(context.Background(), inv)

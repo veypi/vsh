@@ -9,18 +9,14 @@ import (
 	stdfs "io/fs"
 	"os"
 	"path"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	gbfs "github.com/veypi/vsh/fs"
 	"github.com/veypi/vsh/internal/shell/interp"
-	"github.com/veypi/vsh/policy"
 	"github.com/veypi/vsh/shell/syntax"
 )
-
-const procSubstProbeName = ".vsh-procsub-probe"
 
 type procSubstDirection uint8
 
@@ -34,9 +30,6 @@ type procSubstManager struct {
 	nonce       string
 	counter     uint64
 	closed      bool
-	policy      policy.Policy
-	defaultDir  string
-	defaultHome string
 	pipeFactory func() (io.ReadCloser, io.WriteCloser, error)
 	entries     map[string]*procSubstEntry
 }
@@ -76,12 +69,9 @@ type procSubstFileInfo struct {
 	modTime time.Time
 }
 
-func newProcSubstManager(pol policy.Policy, defaultDir, defaultHome string, pipeFactory func() (io.ReadCloser, io.WriteCloser, error)) *procSubstManager {
+func newProcSubstManager(pipeFactory func() (io.ReadCloser, io.WriteCloser, error)) *procSubstManager {
 	return &procSubstManager{
 		nonce:       newProcSubstNonce(),
-		policy:      pol,
-		defaultDir:  gbfs.Clean(defaultDir),
-		defaultHome: gbfs.Clean(defaultHome),
 		pipeFactory: pipeFactory,
 		entries:     make(map[string]*procSubstEntry),
 	}
@@ -98,7 +88,7 @@ func withProcSubstScope(exec *Execution) func() {
 	if exec == nil {
 		return func() {}
 	}
-	manager := newProcSubstManager(exec.Policy, procSubstDefaultDir(exec), procSubstDefaultHome(exec), exec.NewPipe)
+	manager := newProcSubstManager(exec.NewPipe)
 	inner := exec.FS
 	exec.procSubst = manager
 	exec.FS = newProcSubstFS(inner, manager)
@@ -114,7 +104,7 @@ func (m *procSubstManager) endpoint(ctx context.Context, ps *syntax.ProcSubst) (
 		return nil, fmt.Errorf("process substitution manager is nil")
 	}
 
-	procSubstPath, err := m.nextPath(ctx, ps.Op)
+	procSubstPath, err := m.nextPath()
 	if err != nil {
 		return nil, err
 	}
@@ -183,14 +173,10 @@ func (m *procSubstManager) newPipe() (io.ReadCloser, io.WriteCloser, error) {
 	return reader, writer, nil
 }
 
-func (m *procSubstManager) nextPath(ctx context.Context, op syntax.ProcOperator) (string, error) {
-	root, err := m.pathRoot(ctx, op)
-	if err != nil {
-		return "", err
-	}
+func (m *procSubstManager) nextPath() (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.nextPathLocked(root), nil
+	return m.nextPathLocked("/.vsh-procsub"), nil
 }
 
 func (m *procSubstManager) nextPathLocked(root string) string {
@@ -570,71 +556,3 @@ func (fi procSubstFileInfo) Mode() stdfs.FileMode { return fi.mode }
 func (fi procSubstFileInfo) ModTime() time.Time   { return fi.modTime }
 func (fi procSubstFileInfo) IsDir() bool          { return false }
 func (fi procSubstFileInfo) Sys() any             { return nil }
-
-func procSubstDefaultDir(exec *Execution) string {
-	if exec == nil || strings.TrimSpace(exec.Dir) == "" {
-		return "/"
-	}
-	return exec.Dir
-}
-
-func procSubstDefaultHome(exec *Execution) string {
-	if exec == nil {
-		return procSubstDefaultDir(nil)
-	}
-	if home := strings.TrimSpace(exec.Env["HOME"]); home != "" {
-		return home
-	}
-	return procSubstDefaultDir(exec)
-}
-
-func (m *procSubstManager) pathRoot(ctx context.Context, op syntax.ProcOperator) (string, error) {
-	for _, candidate := range m.pathRootCandidates(ctx) {
-		probe := path.Join(candidate, procSubstProbeName)
-		if !m.pathAllowed(ctx, policy.FileActionRead, probe) {
-			continue
-		}
-		if op == syntax.CmdOut && !m.pathAllowed(ctx, policy.FileActionWrite, probe) {
-			continue
-		}
-		return candidate, nil
-	}
-	return "", fmt.Errorf("process substitution denied: no policy-allowed sandbox root")
-}
-
-func (m *procSubstManager) pathRootCandidates(ctx context.Context) []string {
-	var raw []string
-	if hc, ok := procSubstHandlerContext(ctx); ok {
-		raw = append(raw, hc.Env.Get("PWD").String(), hc.Env.Get("HOME").String(), hc.Dir)
-	}
-	raw = append(raw, m.defaultDir, m.defaultHome, "/")
-	seen := make(map[string]struct{}, len(raw))
-	out := make([]string, 0, len(raw))
-	for _, candidate := range raw {
-		candidate = strings.TrimSpace(candidate)
-		if candidate == "" {
-			continue
-		}
-		candidate = gbfs.Clean(candidate)
-		if _, ok := seen[candidate]; ok {
-			continue
-		}
-		seen[candidate] = struct{}{}
-		out = append(out, candidate)
-	}
-	return out
-}
-
-func (m *procSubstManager) pathAllowed(ctx context.Context, action policy.FileAction, target string) bool {
-	if m == nil || m.policy == nil {
-		return true
-	}
-	return m.policy.AllowPath(ctx, action, target) == nil
-}
-
-func procSubstHandlerContext(ctx context.Context) (hc *interp.HandlerContext, ok bool) {
-	if ctx == nil {
-		return nil, false
-	}
-	return interp.LookupHandlerContext(ctx)
-}

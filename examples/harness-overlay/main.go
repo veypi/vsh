@@ -12,6 +12,7 @@ import (
 
 	"github.com/veypi/vsh"
 	"github.com/veypi/vsh/contrib/extras"
+	"github.com/veypi/vsh/network"
 	"golang.org/x/term"
 )
 
@@ -166,19 +167,27 @@ func newRuntime(ctx context.Context, workspaceDir string) (*vsh.Runtime, error) 
 		return nil, err
 	}
 
+	client, err := network.New(&network.Config{
+		AllowedURLPrefixes: append([]string(nil), allowedURLPrefixes...),
+		AllowedMethods: []network.Method{
+			network.MethodGet,
+			network.MethodHead,
+			network.MethodPost,
+		},
+		DenyPrivateRanges: true,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create network client: %w", err)
+	}
+	registry := extras.FullRegistry()
+	if err := registry.Register(vsh.NewCurl(client)); err != nil {
+		return nil, fmt.Errorf("register curl: %w", err)
+	}
+
 	opts := []vsh.Option{
 		vsh.WithWorkspace(workspaceDir),
-		vsh.WithRegistry(extras.FullRegistry()),
+		vsh.WithRegistry(registry),
 		vsh.WithWorkingDir(vsh.DefaultWorkspaceMountPoint),
-		vsh.WithNetwork(&vsh.NetworkConfig{
-			AllowedURLPrefixes: append([]string(nil), allowedURLPrefixes...),
-			AllowedMethods: []vsh.Method{
-				vsh.MethodGet,
-				vsh.MethodHead,
-				vsh.MethodPost,
-			},
-			DenyPrivateRanges: true,
-		}),
 	}
 
 	if env := forwardedBaseEnv(); len(env) > 0 {

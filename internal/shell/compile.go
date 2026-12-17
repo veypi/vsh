@@ -3,23 +3,23 @@ package shell
 import (
 	"errors"
 
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 	"github.com/veypi/vsh/shell/syntax"
 	"github.com/veypi/vsh/shellvariant"
 )
 
-func compileChunk(program *syntax.File, pol policy.Policy, budget *executionBudget, loopNamespace string, variant shellvariant.ShellVariant) (map[*syntax.Stmt]*syntax.Stmt, error) {
+func compileChunk(program *syntax.File, limits limits.Limits, budget *executionBudget, loopNamespace string, variant shellvariant.ShellVariant) (map[*syntax.Stmt]*syntax.Stmt, error) {
 	if invalid := validateInterpreterSafety(program, variant); invalid != nil {
 		return nil, invalid
 	}
-	if violation := validateExecutionBudgets(program, pol); violation != nil {
+	if violation := validateExecutionBudgets(program, limits); violation != nil {
 		return nil, violation
 	}
 	if err := budget.beforeGlob(estimateProgramGlobOps(program)); err != nil {
 		return nil, err
 	}
 	synthetic := normalizeExecutionProgram(program)
-	if err := instrumentLoopBudgets(program, pol, loopNamespace); err != nil {
+	if err := instrumentLoopBudgets(program, limits, loopNamespace); err != nil {
 		return nil, err
 	}
 	return synthetic, nil

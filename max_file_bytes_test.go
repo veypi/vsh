@@ -4,13 +4,11 @@ import (
 	"context"
 	"strings"
 	"testing"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func TestMaxFileBytesEnforcedForHelperStdinReads(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxFileBytes: 3})
+	rt := newRuntimeWithLimits(t, Limits{MaxFileBytes: 3})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "grep a\n",
@@ -29,7 +27,7 @@ func TestMaxFileBytesEnforcedForHelperStdinReads(t *testing.T) {
 
 func TestMaxFileBytesEnforcedForCatFileReads(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxFileBytes: 3})
+	rt := newRuntimeWithLimits(t, Limits{MaxFileBytes: 3})
 	session, err := rt.NewSession(context.Background())
 	if err != nil {
 		t.Fatalf("NewSession() error = %v", err)
@@ -52,7 +50,7 @@ func TestMaxFileBytesEnforcedForCatFileReads(t *testing.T) {
 
 func TestMaxFileBytesEnforcedForBashStdinReads(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxFileBytes: 3})
+	rt := newRuntimeWithLimits(t, Limits{MaxFileBytes: 3})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "bash\n",
@@ -71,7 +69,7 @@ func TestMaxFileBytesEnforcedForBashStdinReads(t *testing.T) {
 
 func TestMaxFileBytesEnforcedForBashScriptFiles(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxFileBytes: 3})
+	rt := newRuntimeWithLimits(t, Limits{MaxFileBytes: 3})
 	session, err := rt.NewSession(context.Background())
 	if err != nil {
 		t.Fatalf("NewSession() error = %v", err)

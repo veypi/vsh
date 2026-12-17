@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func TestLSSupportsHelpDirectoryAndHumanReadableFlags(t *testing.T) {
@@ -321,13 +319,7 @@ func TestLSAlmostAllOverridesAllAndRecursiveDotKeepsPrefixedHeaders(t *testing.T
 
 func TestLSLongFormatListsDanglingSymlinkWithoutDereferencing(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	result := mustExecSession(t, session, "cd /home/agent\nln -s no-such dangle\nls -ldo dangle\n")
 	if result.ExitCode != 0 {
@@ -343,13 +335,7 @@ func TestLSLongFormatListsDanglingSymlinkWithoutDereferencing(t *testing.T) {
 
 func TestLSDereferenceKeepsDanglingDirectoryEntriesForInodeAndBlockPrefixes(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/ls-dangle-dir/d", 0o755); err != nil {
 		t.Fatalf("MkdirAll(d) error = %v", err)
@@ -1466,13 +1452,7 @@ func TestLSLongColorClearsToEndOfLine(t *testing.T) {
 
 func TestLSGroupDirectoriesFirstTreatsSymlinkedDirectoriesAsDirectories(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/ls-group/dir/b", 0o755); err != nil {
 		t.Fatalf("MkdirAll(dir/b) error = %v", err)
@@ -1531,13 +1511,7 @@ func TestLSZeroKeepsLongFormatAndDisablesFormattingOverrides(t *testing.T) {
 
 func TestLSDereferenceListsImplicitBrokenSymlinksAndRecursesIntoSymlinkDirs(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/ls-follow/dir/sub", 0o755); err != nil {
 		t.Fatalf("MkdirAll(dir/sub) error = %v", err)
@@ -1576,13 +1550,7 @@ func TestLSDereferenceListsImplicitBrokenSymlinksAndRecursesIntoSymlinkDirs(t *t
 
 func TestLSDereferenceExplicitBrokenSymlinkStillFails(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/ls-explicit/dir", 0o755); err != nil {
 		t.Fatalf("MkdirAll(dir) error = %v", err)
@@ -1625,13 +1593,7 @@ func TestLSRecursiveListsCommandLineFilesBeforeDirectories(t *testing.T) {
 
 func TestLSTrailingSlashDereferencesCommandLineSymlinkToDir(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/ls-slash/dir", 0o755); err != nil {
 		t.Fatalf("MkdirAll(dir) error = %v", err)

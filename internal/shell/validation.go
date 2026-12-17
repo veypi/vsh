@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 	"github.com/veypi/vsh/shell/expand"
 	"github.com/veypi/vsh/shell/syntax"
 	"github.com/veypi/vsh/shellvariant"
@@ -38,12 +38,10 @@ func validateInterpreterSafety(program *syntax.File, variant shellvariant.ShellV
 	return validateSupportedVariantCommands(program, variant)
 }
 
-func validateExecutionBudgets(program *syntax.File, pol policy.Policy) error {
-	if program == nil || pol == nil {
+func validateExecutionBudgets(program *syntax.File, limits limits.Limits) error {
+	if program == nil {
 		return nil
 	}
-
-	limits := pol.Limits()
 	var (
 		currentSubDepth int64
 		maxSubDepth     int64
@@ -76,7 +74,7 @@ func validateExecutionBudgets(program *syntax.File, pol policy.Policy) error {
 
 	if limits.MaxSubstitutionDepth > 0 && maxSubDepth > limits.MaxSubstitutionDepth {
 		return &budgetViolation{
-			message: fmt.Sprintf("Command substitution nesting limit exceeded (%d), increase policy.Limits.MaxSubstitutionDepth", limits.MaxSubstitutionDepth),
+			message: fmt.Sprintf("Command substitution nesting limit exceeded (%d), increase Limits.MaxSubstitutionDepth", limits.MaxSubstitutionDepth),
 		}
 	}
 	return nil

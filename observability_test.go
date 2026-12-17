@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/veypi/vsh/commands"
-	"github.com/veypi/vsh/policy"
 	"github.com/veypi/vsh/trace"
 )
 
@@ -270,15 +269,11 @@ func TestExecutionLoggerReportsLifecycleAndOutput(t *testing.T) {
 		Logger: func(_ context.Context, event LogEvent) {
 			events = append(events, event)
 		},
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxStdoutBytes: 4,
-				MaxStderrBytes: 2,
-				MaxFileBytes:   8 << 20,
-			},
-		}),
+		Limits: Limits{
+			MaxStdoutBytes: 4,
+			MaxStderrBytes: 2,
+			MaxFileBytes:   8 << 20,
+		},
 	})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{

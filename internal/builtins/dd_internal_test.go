@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 )
 
 type ddReadStep struct {
@@ -358,10 +357,6 @@ func TestOpenDdOutputFailsWhenExistingBytesCannotBeRead(t *testing.T) {
 			failPath:   "/tmp/out.txt",
 			err:        errors.New("boom"),
 		},
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-		}),
 	})
 
 	_, err := openDdOutput(context.Background(), inv, &ddSettings{

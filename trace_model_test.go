@@ -1,10 +1,8 @@
 package vsh
 
 import (
-	"context"
 	"testing"
 
-	"github.com/veypi/vsh/policy"
 	"github.com/veypi/vsh/trace"
 )
 
@@ -55,70 +53,6 @@ func TestTraceRecordsCommandResolutionSources(t *testing.T) {
 		t.Fatalf("bare cat ResolvedPath = %q, want %q", got, want)
 	}
 
-}
-
-func TestTraceRecordsCommandAndPathPolicyDenials(t *testing.T) {
-	t.Parallel()
-	commandDenied := newRuntime(t, &Config{
-		Tracing: TraceConfig{Mode: TraceRaw},
-		Policy: policy.NewStatic(&policy.Config{
-			AllowedCommands: []string{"echo"},
-			ReadRoots:       []string{"/"},
-			WriteRoots:      []string{"/"},
-			Limits: policy.Limits{
-				MaxStdoutBytes: 1 << 20,
-				MaxStderrBytes: 1 << 20,
-				MaxFileBytes:   8 << 20,
-			},
-			SymlinkMode: policy.SymlinkDeny,
-		}),
-	})
-
-	commandResult, err := commandDenied.Run(context.Background(), &ExecutionRequest{
-		Script: "cat missing.txt\n",
-	})
-	if err != nil {
-		t.Fatalf("Run(command denial) error = %v", err)
-	}
-	commandEvent := findPolicyEvent(commandResult.Events, "cat", "")
-	if commandEvent == nil || commandEvent.Policy == nil {
-		t.Fatalf("missing command policy denial event: %#v", commandResult.Events)
-	}
-	// vsh fork (D14): command denial is still enforced post-resolution; the
-	// resolution source is now "registry" for bare names.
-	if got, want := commandEvent.Policy.ResolutionSource, "registry"; got != want {
-		t.Fatalf("command ResolutionSource = %q, want %q", got, want)
-	}
-
-	pathDenied := newRuntime(t, &Config{
-		Tracing: TraceConfig{Mode: TraceRaw},
-		Policy: policy.NewStatic(&policy.Config{
-			AllowedCommands: []string{"cat"},
-			ReadRoots:       []string{"/allowed", "/usr/bin", "/bin"},
-			WriteRoots:      []string{"/"},
-			Limits: policy.Limits{
-				MaxStdoutBytes: 1 << 20,
-				MaxStderrBytes: 1 << 20,
-				MaxFileBytes:   8 << 20,
-			},
-			SymlinkMode: policy.SymlinkDeny,
-		}),
-	})
-
-	pathSession, err := pathDenied.NewSession(context.Background())
-	if err != nil {
-		t.Fatalf("NewSession(path denial) error = %v", err)
-	}
-	writeSessionFile(t, pathSession, "/denied.txt", []byte("secret\n"))
-
-	pathResult := mustExecSession(t, pathSession, "cat /denied.txt\n")
-	pathEvent := findPolicyEvent(pathResult.Events, "", "/denied.txt")
-	if pathEvent == nil || pathEvent.Policy == nil {
-		t.Fatalf("missing path policy denial event: %#v", pathResult.Events)
-	}
-	if got, want := pathEvent.Policy.Action, string(policy.FileActionRead); got != want {
-		t.Fatalf("path Action = %q, want %q", got, want)
-	}
 }
 
 func TestTraceRecordsFileMutationEvents(t *testing.T) {
@@ -187,22 +121,6 @@ func findCommandEvents(events []trace.Event, kind trace.Kind, resolvedName strin
 	return out
 }
 
-func findPolicyEvent(events []trace.Event, command, path string) *trace.Event {
-	for i := range events {
-		if events[i].Kind != trace.EventPolicyDenied || events[i].Policy == nil {
-			continue
-		}
-		if command != "" && events[i].Policy.Command != command {
-			continue
-		}
-		if path != "" && events[i].Policy.Path != path {
-			continue
-		}
-		return &events[i]
-	}
-	return nil
-}
-
 func assertFileMutation(t *testing.T, events []trace.Event, action, path, fromPath, toPath string) {
 	t.Helper()
 
@@ -212,6 +130,9 @@ func assertFileMutation(t *testing.T, events []trace.Event, action, path, fromPa
 			continue
 		}
 		if event.File.Action == action && event.File.Path == path && event.File.FromPath == fromPath && event.File.ToPath == toPath {
+			if event.At.IsZero() {
+				t.Fatalf("file mutation action=%q path=%q has zero timestamp", action, path)
+			}
 			return
 		}
 	}

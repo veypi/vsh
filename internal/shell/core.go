@@ -24,8 +24,7 @@ import (
 	"github.com/veypi/vsh/internal/shell/interp"
 	"github.com/veypi/vsh/internal/shellstate"
 	"github.com/veypi/vsh/internal/shellvariantprofile"
-	"github.com/veypi/vsh/network"
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 	"github.com/veypi/vsh/shell/analysis"
 	"github.com/veypi/vsh/shell/expand"
 	"github.com/veypi/vsh/shell/syntax"
@@ -61,10 +60,9 @@ type Execution struct {
 	Stdout             io.Writer
 	Stderr             io.Writer
 	FS                 gbfs.FileSystem
-	Network            network.Client
 	WalkPolicy         *commands.WalkPolicy
 	Registry           commands.CommandRegistry
-	Policy             policy.Policy
+	Limits             limits.Limits
 	Trace              trace.Recorder
 	AnalysisObserver   analysis.Observer
 	Now                func() time.Time
@@ -163,7 +161,7 @@ func (m *core) Run(ctx context.Context, exec *Execution) (result *RunResult, run
 		exec.CompletionState = shellstate.NewCompletionState()
 	}
 	ctx = shellstate.WithCompletionState(ctx, exec.CompletionState)
-	budget := newExecutionBudget(exec.Policy)
+	budget := newExecutionBudget(exec.Limits)
 
 	effectiveExec := *exec
 	if err := resolveExecutionVariant(&effectiveExec); err != nil {
@@ -189,7 +187,7 @@ func (m *core) Run(ctx context.Context, exec *Execution) (result *RunResult, run
 		executionSourceName(exec),
 		effectiveExec.ScriptPath,
 		func(file *syntax.File) (map[*syntax.Stmt]*syntax.Stmt, error) {
-			synthetic, err := compileChunk(file, effectiveExec.Policy, budget, budget.nextLoopNamespace(), executionShellVariant(&effectiveExec))
+			synthetic, err := compileChunk(file, effectiveExec.Limits, budget, budget.nextLoopNamespace(), executionShellVariant(&effectiveExec))
 			if code, ok := compilationExitStatus(err); ok {
 				err = interp.WithAnalysisStatus(err, analysis.Status{Code: code})
 			}
@@ -551,22 +549,9 @@ func (m *core) openHandler(exec *Execution) interp.OpenHandlerFunc {
 		state := handlerState(ctx, exec)
 		abs := gbfs.Resolve(state.Dir, name)
 
-		if canRead := flag&(os.O_WRONLY|os.O_RDWR) != os.O_WRONLY; canRead {
-			if err := allowPath(ctx, exec.Policy, exec.FS, policy.FileActionRead, abs); err != nil {
-				recordPolicyDenied(exec.Trace, err, string(policy.FileActionRead), abs, "", "")
-				return nil, handlerPathError(ctx, state.Stderr, "open", abs, err)
-			}
-		}
+		recordFile(exec.Trace, "read", abs)
 		if flag&(os.O_WRONLY|os.O_RDWR) != 0 {
-			if err := allowPath(ctx, exec.Policy, exec.FS, policy.FileActionWrite, abs); err != nil {
-				recordPolicyDenied(exec.Trace, err, string(policy.FileActionWrite), abs, "", "")
-				return nil, handlerPathError(ctx, state.Stderr, "open", abs, err)
-			}
-		}
-
-		recordFile(exec.Trace, string(policy.FileActionRead), abs)
-		if flag&(os.O_WRONLY|os.O_RDWR) != 0 {
-			recordFile(exec.Trace, string(policy.FileActionWrite), abs)
+			recordFile(exec.Trace, "write", abs)
 		}
 
 		file, err := exec.FS.OpenFile(ctx, abs, flag, perm)
@@ -584,11 +569,7 @@ func (m *core) readDirHandler(exec *Execution) interp.ReadDirHandlerFunc {
 	return func(ctx context.Context, name string) ([]stdfs.DirEntry, error) {
 		state := handlerState(ctx, exec)
 		abs := gbfs.Resolve(state.Dir, name)
-		if err := allowPath(ctx, exec.Policy, exec.FS, policy.FileActionReadDir, abs); err != nil {
-			recordPolicyDenied(exec.Trace, err, string(policy.FileActionReadDir), abs, "", "")
-			return nil, handlerPathError(ctx, state.Stderr, "readdir", abs, err)
-		}
-		recordFile(exec.Trace, string(policy.FileActionReadDir), abs)
+		recordFile(exec.Trace, "readdir", abs)
 		return exec.FS.ReadDir(ctx, abs)
 	}
 }
@@ -597,15 +578,11 @@ func (m *core) statHandler(exec *Execution) interp.StatHandlerFunc {
 	return func(ctx context.Context, name string, followSymlinks bool) (stdfs.FileInfo, error) {
 		state := handlerState(ctx, exec)
 		abs := gbfs.Resolve(state.Dir, name)
-		action := policy.FileActionStat
+		action := "stat"
 		if !followSymlinks {
-			action = policy.FileActionLstat
+			action = "lstat"
 		}
-		if err := allowPath(ctx, exec.Policy, exec.FS, action, abs); err != nil {
-			recordPolicyDenied(exec.Trace, err, string(action), abs, "", "")
-			return nil, handlerPathError(ctx, state.Stderr, "stat", abs, err)
-		}
-		recordFile(exec.Trace, string(action), abs)
+		recordFile(exec.Trace, action, abs)
 		if followSymlinks {
 			info, err := exec.FS.Stat(ctx, abs)
 			if err != nil {
@@ -621,11 +598,7 @@ func (m *core) realpathHandler(exec *Execution) interp.RealpathHandlerFunc {
 	return func(ctx context.Context, name string) (string, error) {
 		state := handlerState(ctx, exec)
 		abs := gbfs.Resolve(state.Dir, name)
-		if err := allowPath(ctx, exec.Policy, exec.FS, policy.FileActionStat, abs); err != nil {
-			recordPolicyDenied(exec.Trace, err, string(policy.FileActionStat), abs, "", "")
-			return "", handlerPathError(ctx, state.Stderr, "realpath", abs, err)
-		}
-		recordFile(exec.Trace, string(policy.FileActionStat), abs)
+		recordFile(exec.Trace, "stat", abs)
 		return exec.FS.Realpath(ctx, abs)
 	}
 }
@@ -654,29 +627,6 @@ func (m *core) callHandler(exec *Execution, budget *executionBudget) interp.Call
 				Position: hc.Pos.String(),
 			})
 			recordCommand(exec.Trace, trace.EventCallExpanded, commandInfo)
-		}
-
-		if hc.IsBuiltin(args[0]) {
-			if err := allowExec(ctx, exec.Policy, policy.ExecRequest{
-				Name:    args[0],
-				Source:  "builtin",
-				Argv:    args,
-				WorkDir: hc.Dir,
-			}); err != nil {
-				recordPolicyDenied(exec.Trace, err, "", "", args[0], "builtin")
-				return nil, shellFailure(ctx, 126, "%v", err)
-			}
-			for _, invocation := range wrappedBuiltinInvocations(hc, args) {
-				if err := allowExec(ctx, exec.Policy, policy.ExecRequest{
-					Name:    invocation.name,
-					Source:  "builtin",
-					Argv:    invocation.argv,
-					WorkDir: hc.Dir,
-				}); err != nil {
-					recordPolicyDenied(exec.Trace, err, "", "", invocation.name, "builtin")
-					return nil, shellFailure(ctx, 126, "%v", err)
-				}
-			}
 		}
 
 		return args, nil
@@ -838,9 +788,8 @@ func invokeResolvedCommand(
 		Now:           exec.Now,
 		SetTime:       exec.SetTime,
 		FileSystem:    exec.FS,
-		Network:       exec.Network,
 		WalkPolicy:    exec.WalkPolicy,
-		Policy:        exec.Policy,
+		Limits:        exec.Limits,
 		Trace:         exec.Trace,
 		Exec:          subexecInvoker(exec.Exec, currentEnv, virtualWD),
 		Interact:      interactiveInvoker(exec.Interact, currentEnv, virtualWD),
@@ -951,18 +900,6 @@ func mergeEnv(base, override map[string]string) map[string]string {
 	return out
 }
 
-func allowExec(ctx context.Context, pol policy.Policy, req policy.ExecRequest) error {
-	if pol == nil {
-		return nil
-	}
-	req.Argv = append([]string(nil), req.Argv...)
-	return pol.AllowExec(ctx, req)
-}
-
-func allowPath(ctx context.Context, pol policy.Policy, fsys gbfs.FileSystem, action policy.FileAction, name string) error {
-	return policy.CheckPath(ctx, pol, fsys, action, name)
-}
-
 func envPairs(env map[string]string) []string {
 	if len(env) == 0 {
 		return nil
@@ -1023,14 +960,14 @@ func pathError(op, p string, err error) error {
 }
 
 func handlerPathError(ctx context.Context, stderr io.Writer, op, name string, err error) error {
-	if policy.IsDenied(err) {
+	if errors.Is(err, stdfs.ErrPermission) {
 		return shellFailureToWriter(ctx, stderr, 126, "%v", err)
 	}
 	return pathError(op, name, err)
 }
 
 func shellOpenPathError(ctx context.Context, stderr io.Writer, name string, err error) error {
-	if policy.IsDenied(err) {
+	if errors.Is(err, stdfs.ErrPermission) {
 		return shellFailureToWriter(ctx, stderr, 126, "%v", err)
 	}
 	return shellWrappedOpenError(name, err)
@@ -1164,10 +1101,6 @@ func lookupCommand(ctx context.Context, exec *Execution, dir string, env expand.
 func lookupCachedCommand(ctx context.Context, exec *Execution, dir, name, cachedPath string) (_ *resolvedCommand, ok bool, err error) {
 	fullPath := gbfs.Resolve(dir, cachedPath)
 	if exec != nil && exec.FS != nil {
-		if err := allowPath(ctx, exec.Policy, exec.FS, policy.FileActionStat, fullPath); err != nil {
-			recordPolicyDenied(exec.Trace, err, string(policy.FileActionStat), fullPath, name, "path-cache")
-			return nil, false, err
-		}
 		info, err := exec.FS.Stat(ctx, fullPath)
 		if err != nil {
 			return nil, false, shellFailureToWriter(ctx, handlerState(ctx, exec).Stderr, 127, "%s: %s", cachedPath, shellPathErrorText(err))
@@ -1202,19 +1135,15 @@ func lookupCommandPath(ctx context.Context, exec *Execution, dir, name, source, 
 		// name (name) not the resolved fullPath so the message matches bash's output.
 		return nil, false, shellFailureToWriter(ctx, handlerState(ctx, exec).Stderr, 126, "%s: File name too long", name)
 	}
-	if pathErr := allowPath(ctx, exec.Policy, exec.FS, policy.FileActionStat, fullPath); pathErr != nil {
-		recordPolicyDenied(exec.Trace, pathErr, string(policy.FileActionStat), fullPath, commandName, source)
-		if explicitPath && !policy.IsDenied(pathErr) {
-			return nil, false, classifyExplicitPathError(ctx, exec, fullPath, pathErr)
-		}
-		return nil, false, pathErr
-	}
 	info, err := exec.FS.Stat(ctx, fullPath)
 	if err != nil {
 		if explicitPath {
 			return nil, false, classifyExplicitPathError(ctx, exec, fullPath, err)
 		}
-		return nil, false, nil //nolint:nilerr // stat error means the file doesn't exist as a command
+		if errors.Is(err, stdfs.ErrPermission) {
+			return nil, false, err
+		}
+		return nil, false, nil //nolint:nilerr // a non-permission stat error means there is no usable command
 	}
 	if info.IsDir() {
 		return nil, false, shellFailureToWriter(ctx, handlerState(ctx, exec).Stderr, 126, "%s: Is a directory", fullPath)
@@ -1245,7 +1174,7 @@ func lookupCommandPath(ctx context.Context, exec *Execution, dir, name, source, 
 // Exit 126 (command found but not executable):
 //   - ENAMETOOLONG → "File name too long"
 //   - ELOOP        → "Too many levels of symbolic links"
-//   - EACCES/EPERM → "Permission denied"
+//   - EACCES/EPERM/ErrPermission → "Permission denied"（注入 FS 的拒绝也是权限错误）
 //
 // Exit 127 (command not found):
 //   - ENOENT, ENOTDIR, ErrNotExist, and any unrecognized error → "No such file or directory"
@@ -1256,7 +1185,7 @@ func classifyExplicitPathError(ctx context.Context, exec *Execution, fullPath st
 		return shellFailureToWriter(ctx, stderr, 126, "%s: File name too long", fullPath)
 	case errors.Is(err, syscall.ELOOP):
 		return shellFailureToWriter(ctx, stderr, 126, "%s: Too many levels of symbolic links", fullPath)
-	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
+	case errors.Is(err, stdfs.ErrPermission):
 		return shellFailureToWriter(ctx, stderr, 126, "%s: Permission denied", fullPath)
 	default:
 		return shellFailureToWriter(ctx, stderr, 127, "%s: No such file or directory", fullPath)
@@ -1289,9 +1218,6 @@ func commandLookup(exec *Execution) commands.LookupCommandFunc {
 			}
 		}
 		paths, err := commandutil.CommandPaths(ctx, req.Name, req.WorkDir, req.Env, exec.HostPlatform, req.All, true, func(ctx context.Context, p string) (stdfs.FileInfo, error) {
-			if err := allowPath(ctx, exec.Policy, exec.FS, policy.FileActionStat, p); err != nil {
-				return nil, err
-			}
 			return exec.FS.Stat(ctx, p)
 		})
 		if err != nil && len(found) == 0 {
@@ -1672,31 +1598,6 @@ func recordFileMutation(rec trace.Recorder, action, filePath, fromPath, toPath s
 	})
 }
 
-func recordPolicyDenied(rec trace.Recorder, err error, action, filePath, command, resolutionSource string) {
-	if rec == nil || !policy.IsDenied(err) {
-		return
-	}
-
-	denied := &policy.DeniedError{}
-	if !errors.As(err, &denied) {
-		return
-	}
-	rec.Record(&trace.Event{
-		Kind: trace.EventPolicyDenied,
-		At:   time.Now().UTC(),
-		Policy: &trace.PolicyEvent{
-			Subject:          denied.Subject,
-			Reason:           denied.Reason,
-			Action:           action,
-			Path:             filePath,
-			Command:          command,
-			ExitCode:         126,
-			ResolutionSource: resolutionSource,
-		},
-		Error: err.Error(),
-	})
-}
-
 func fileMutationAction(flag int) string {
 	if flag&(os.O_WRONLY|os.O_RDWR) == 0 {
 		return ""
@@ -1719,15 +1620,11 @@ type executionBudget struct {
 	loopCounts        map[string]int64
 }
 
-func newExecutionBudget(pol policy.Policy) *executionBudget {
-	if pol == nil {
-		return &executionBudget{}
-	}
-
+func newExecutionBudget(limits limits.Limits) *executionBudget {
 	return &executionBudget{
-		maxCommandCount:   pol.Limits().MaxCommandCount,
-		maxGlobOperations: pol.Limits().MaxGlobOperations,
-		maxLoopIterations: pol.Limits().MaxLoopIterations,
+		maxCommandCount:   limits.MaxCommandCount,
+		maxGlobOperations: limits.MaxGlobOperations,
+		maxLoopIterations: limits.MaxLoopIterations,
 		loopCounts:        make(map[string]int64),
 	}
 }
@@ -1742,7 +1639,7 @@ func (b *executionBudget) beforeCommand(ctx context.Context) error {
 	if b.count.Add(1) <= b.maxCommandCount {
 		return nil
 	}
-	return shellFailure(ctx, 126, "too many commands executed (>%d), increase policy.Limits.MaxCommandCount", b.maxCommandCount)
+	return shellFailure(ctx, 126, "too many commands executed (>%d), increase Limits.MaxCommandCount", b.maxCommandCount)
 }
 
 func (b *executionBudget) beforeLoopIteration(ctx context.Context, args []string) error {
@@ -1767,7 +1664,7 @@ func (b *executionBudget) beforeLoopIteration(ctx context.Context, args []string
 	if count <= b.maxLoopIterations {
 		return nil
 	}
-	return shellFailure(ctx, 126, "%s loop: too many iterations (%d), increase policy.Limits.MaxLoopIterations", loopKind, b.maxLoopIterations)
+	return shellFailure(ctx, 126, "%s loop: too many iterations (%d), increase Limits.MaxLoopIterations", loopKind, b.maxLoopIterations)
 }
 
 func (b *executionBudget) beforeGlob(ops int64) error {
@@ -1781,7 +1678,7 @@ func (b *executionBudget) beforeGlob(ops int64) error {
 		return nil
 	}
 	return &budgetViolation{
-		message: fmt.Sprintf("Glob operation limit exceeded (%d), increase policy.Limits.MaxGlobOperations", b.maxGlobOperations),
+		message: fmt.Sprintf("Glob operation limit exceeded (%d), increase Limits.MaxGlobOperations", b.maxGlobOperations),
 	}
 }
 

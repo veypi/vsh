@@ -61,9 +61,14 @@ func runDemo(ctx context.Context) (*demoReport, error) {
 		return nil, fmt.Errorf("create oauth client: %w", err)
 	}
 
+	registry := vsh.DefaultRegistry()
+	if err := registry.Register(vsh.NewCurl(client)); err != nil {
+		return nil, fmt.Errorf("register curl: %w", err)
+	}
+
 	//nolint:contextcheck // constructor does not accept context
 	rt, err := vsh.New(
-		vsh.WithNetworkClient(client),
+		vsh.WithRegistry(registry),
 		vsh.WithTracing(vsh.TraceConfig{Mode: vsh.TraceRaw}),
 	)
 	if err != nil {

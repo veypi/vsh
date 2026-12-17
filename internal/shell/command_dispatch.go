@@ -2,14 +2,15 @@ package shell
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	stdfs "io/fs"
 	"strings"
 	"time"
 
 	"github.com/veypi/vsh/commands"
 	"github.com/veypi/vsh/internal/shell/interp"
-	"github.com/veypi/vsh/policy"
 	"github.com/veypi/vsh/shell/expand"
 	"github.com/veypi/vsh/trace"
 )
@@ -52,8 +53,7 @@ func (m *core) executeCommand(ctx context.Context, exec *Execution, req *command
 	)
 	resolved, ok, err = lookupCommand(ctx, exec, req.VirtualWD, req.Env, req.Argv[0])
 	if err != nil {
-		if policy.IsDenied(err) {
-			recordPolicyDenied(exec.Trace, err, "stat", "", req.Argv[0], "")
+		if errors.Is(err, stdfs.ErrPermission) {
 			return req.CurrentEnv, shellFailureToWriter(ctx, req.Stderr, 126, "%v", err)
 		}
 		return req.CurrentEnv, err
@@ -66,16 +66,6 @@ func (m *core) executeCommand(ctx context.Context, exec *Execution, req *command
 	}
 
 	start := time.Now().UTC()
-	if err := allowExec(ctx, exec.Policy, policy.ExecRequest{
-		Name:    resolved.name,
-		Path:    resolved.path,
-		Source:  resolved.source,
-		Argv:    req.Argv,
-		WorkDir: req.VirtualWD,
-	}); err != nil {
-		recordPolicyDenied(exec.Trace, err, "", resolved.path, resolved.name, resolved.source)
-		return req.CurrentEnv, shellFailureToWriter(ctx, req.Stderr, 126, "%v", err)
-	}
 	if !req.Internal {
 		if hc, ok := interp.LookupHandlerContext(ctx); ok && !strings.Contains(req.Argv[0], "/") && resolved.hashPath != "" {
 			if resolved.source != "path-cache" {

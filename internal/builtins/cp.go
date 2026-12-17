@@ -1457,12 +1457,8 @@ func cpWriteCopyResult(inv *Invocation, source, destDisplay string, opts *cpOpti
 }
 
 func cpStatQuiet(ctx context.Context, inv *Invocation, name string) (stdfs.FileInfo, error) {
-	abs := allowPath(inv, name)
-	info, err := inv.FS.StatQuiet(ctx, abs)
-	if err != nil {
-		return nil, err
-	}
-	return info, nil
+	info, _, err := statPath(ctx, inv, name)
+	return info, err
 }
 
 func cpErrorText(err error) string {

@@ -22,7 +22,11 @@ import (
 	"github.com/veypi/vsh/network"
 )
 
-type Curl struct{}
+// Curl 是绑定到调用方网络客户端的 curl 命令实例。客户端是 curl 能到达什么的
+// 唯一权威；vsh 自身不持有 URL 白名单或网络配置。
+type Curl struct {
+	client network.Client
+}
 
 type curlOptions struct {
 	method          string
@@ -113,8 +117,9 @@ const curlHelpText = `usage: curl [OPTIONS] URL
       --help                 show this help
 `
 
-func NewCurl() *Curl {
-	return &Curl{}
+// NewCurl 返回绑定到 client 的 curl 命令。
+func NewCurl(client network.Client) *Curl {
+	return &Curl{client: client}
 }
 
 func (c *Curl) Name() string {
@@ -223,7 +228,7 @@ func (c *Curl) RunParsed(ctx context.Context, inv *Invocation, matches *ParsedCo
 	if err != nil {
 		return err
 	}
-	if inv.Fetch == nil {
+	if c.client == nil {
 		return exitf(inv, 1, "curl: internal error: network client not available")
 	}
 
@@ -331,7 +336,7 @@ func (c *Curl) RunParsed(ctx context.Context, inv *Invocation, matches *ParsedCo
 	for attempt = 0; ; attempt++ {
 		sink.drop = opts.headOnly
 		retryPending = false
-		resp, err = inv.Fetch(ctx, req)
+		resp, err = c.client.Do(ctx, req)
 		if err == nil && headerErr != nil {
 			err = headerErr
 		}

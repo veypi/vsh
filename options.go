@@ -6,8 +6,6 @@ import (
 
 	"github.com/veypi/vsh/commands"
 	"github.com/veypi/vsh/host"
-	"github.com/veypi/vsh/network"
-	"github.com/veypi/vsh/policy"
 	"github.com/veypi/vsh/shell/analysis"
 )
 
@@ -26,29 +24,17 @@ func WithConfig(cfg *Config) Option {
 		if cfg.Registry != nil {
 			target.Registry = cfg.Registry
 		}
-		if cfg.Policy != nil {
-			target.Policy = cfg.Policy
-		}
-		if cfg.LimitOverrides != (policy.Limits{}) {
-			if updated, ok := overrideMaxFileReadBytes(target.FileSystem, cfg.LimitOverrides.MaxFileBytes); ok {
+		if cfg.Limits != (Limits{}) {
+			target.Limits = mergeLimits(target.Limits, cfg.Limits)
+			if updated, ok := overrideMaxFileReadBytes(target.FileSystem, cfg.Limits.MaxFileBytes); ok {
 				target.FileSystem = updated
 			}
-			target.LimitOverrides = mergeLimits(target.LimitOverrides, cfg.LimitOverrides)
 		}
 		if cfg.BaseEnv != nil {
 			target.BaseEnv = copyStringMap(cfg.BaseEnv)
 		}
 		if cfg.Host != nil {
 			target.Host = cfg.Host
-		}
-		if cfg.Network != nil {
-			networkCopy := *cfg.Network
-			networkCopy.AllowedURLPrefixes = append([]string(nil), cfg.Network.AllowedURLPrefixes...)
-			networkCopy.AllowedMethods = append([]Method(nil), cfg.Network.AllowedMethods...)
-			target.Network = &networkCopy
-		}
-		if cfg.NetworkClient != nil {
-			target.NetworkClient = cfg.NetworkClient
 		}
 		if cfg.Tracing.Mode != TraceOff || cfg.Tracing.OnEvent != nil {
 			target.Tracing = cfg.Tracing
@@ -72,8 +58,8 @@ func WithConfig(cfg *Config) Option {
 	}
 }
 
-// WithWalkPolicy installs the recursive-walk policy (denied roots and/or a
-// concurrency gate) for every session of the runtime.
+// WithWalkPolicy installs the recursive-walk concurrency gate for every session
+// of the runtime.
 func WithWalkPolicy(policy *commands.WalkPolicy) Option {
 	return func(target *Config) error {
 		target.WalkPolicy = policy
@@ -126,23 +112,14 @@ func WithRegistry(registry commands.CommandRegistry) Option {
 	}
 }
 
-// WithPolicy replaces the sandbox policy implementation.
-func WithPolicy(p policy.Policy) Option {
+// WithLimits sets execution-resource budgets without installing any
+// filesystem, command, or network authorization.
+func WithLimits(values Limits) Option {
 	return func(target *Config) error {
-		target.Policy = p
-		return nil
-	}
-}
-
-// WithLimitOverrides overrides selected runtime limits without replacing the
-// active policy. Zero-valued fields leave the underlying policy/defaults
-// unchanged.
-func WithLimitOverrides(overrides policy.Limits) Option {
-	return func(target *Config) error {
-		if updated, ok := overrideMaxFileReadBytes(target.FileSystem, overrides.MaxFileBytes); ok {
+		target.Limits = mergeLimits(target.Limits, values)
+		if updated, ok := overrideMaxFileReadBytes(target.FileSystem, values.MaxFileBytes); ok {
 			target.FileSystem = updated
 		}
-		target.LimitOverrides = mergeLimits(target.LimitOverrides, overrides)
 		return nil
 	}
 }
@@ -164,63 +141,6 @@ func WithFileCommandResolver(resolver commands.FileCommandResolver) Option {
 func WithHost(adapter host.Adapter) Option {
 	return func(target *Config) error {
 		target.Host = adapter
-		return nil
-	}
-}
-
-// WithHTTPAccess enables curl with a URL allowlist and the default HTTP policy.
-//
-// This is the simplest way to turn on network access. Requests are restricted
-// to the provided URL prefixes, and all other HTTP settings use the defaults
-// from the network package.
-func WithHTTPAccess(prefixes ...string) Option {
-	return func(target *Config) error {
-		if len(prefixes) == 0 {
-			return fmt.Errorf("at least one allowed URL prefix is required")
-		}
-		cleaned := make([]string, 0, len(prefixes))
-		for _, prefix := range prefixes {
-			if strings.TrimSpace(prefix) == "" {
-				continue
-			}
-			cleaned = append(cleaned, prefix)
-		}
-		if len(cleaned) == 0 {
-			return fmt.Errorf("at least one allowed URL prefix is required")
-		}
-		target.Network = &NetworkConfig{
-			AllowedURLPrefixes: cleaned,
-		}
-		return nil
-	}
-}
-
-// WithNetwork replaces the built-in HTTP client configuration used by curl.
-//
-// Use this option when you want to customize methods, limits, timeouts, or
-// private-range denial behavior while still relying on the standard vsh HTTP
-// client implementation.
-func WithNetwork(cfg *NetworkConfig) Option {
-	return func(target *Config) error {
-		if cfg == nil {
-			target.Network = nil
-			return nil
-		}
-		cfgCopy := *cfg
-		cfgCopy.AllowedURLPrefixes = append([]string(nil), cfg.AllowedURLPrefixes...)
-		cfgCopy.AllowedMethods = append([]Method(nil), cfg.AllowedMethods...)
-		target.Network = &cfgCopy
-		return nil
-	}
-}
-
-// WithNetworkClient injects a fully custom HTTP client for curl.
-//
-// This is the advanced escape hatch for tests and unusual embedding scenarios
-// where the built-in allowlist-based client is not sufficient.
-func WithNetworkClient(client network.Client) Option {
-	return func(target *Config) error {
-		target.NetworkClient = client
 		return nil
 	}
 }

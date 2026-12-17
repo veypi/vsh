@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func TestDirectCommandRequestRespectsPATHAndWorkDir(t *testing.T) {
@@ -52,7 +50,7 @@ func TestDirectCommandRequestReturns127ForMissingCommand(t *testing.T) {
 
 func TestDirectCommandRequestCancellationReturns130(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{})
+	rt := newRuntimeWithLimits(t, Limits{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

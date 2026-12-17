@@ -5,11 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	stdfs "io/fs"
 	"strings"
 	"syscall"
 	"time"
 
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 	"github.com/veypi/vsh/trace"
 )
 
@@ -28,9 +29,8 @@ type CommandFunc func(ctx context.Context, inv *Invocation) error
 // Invocation describes the capabilities available to a single command run.
 //
 // Commands should treat it as the boundary of what they are allowed to do:
-// filesystem access goes through [Invocation.FS], network access through
-// [Invocation.Fetch], nested execution through [Invocation.Exec], and whole-input
-// reads through [ReadAll] or [ReadAllStdin].
+// filesystem access goes through [Invocation.FS], nested execution through
+// [Invocation.Exec], and whole-input reads through [ReadAll] or [ReadAllStdin].
 type Invocation struct {
 	// Argv0 is an optional presentation override, never a command identity.
 	Argv0                 *string
@@ -41,11 +41,10 @@ type Invocation struct {
 	Stdout                io.Writer
 	Stderr                io.Writer
 	FS                    *CommandFS
-	Fetch                 FetchFunc
 	Exec                  func(context.Context, *ExecutionRequest) (*ExecutionResult, error)
 	Interact              func(context.Context, *InteractiveRequest) (*InteractiveResult, error)
 	WalkPolicy            *WalkPolicy
-	Limits                policy.Limits
+	Limits                limits.Limits
 	LookupCommand         LookupCommandFunc
 	GetRegisteredCommands func() []string
 
@@ -210,7 +209,7 @@ func exitf(inv *Invocation, code int, format string, args ...any) error {
 }
 
 func exitCodeForError(err error) int {
-	if policy.IsDenied(err) {
+	if errors.Is(err, stdfs.ErrPermission) {
 		return 126
 	}
 	return 1

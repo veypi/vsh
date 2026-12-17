@@ -13,7 +13,6 @@ import (
 	"github.com/veypi/vsh/internal/builtins"
 	"github.com/veypi/vsh/internal/shell/interp"
 	"github.com/veypi/vsh/internal/shellstate"
-	"github.com/veypi/vsh/policy"
 	"github.com/veypi/vsh/shell/expand"
 	"github.com/veypi/vsh/shellvariant"
 	"github.com/veypi/vsh/trace"
@@ -727,29 +726,6 @@ func TestCoreRunUsesBuiltinCompgenWithoutRegistryWrapper(t *testing.T) {
 		"wrapped=127\n"
 	if got := stdout.String(); got != want {
 		t.Fatalf("stdout = %q, want %q", got, want)
-	}
-}
-
-func TestCoreRunBuiltinDoubleDashHonorsBuiltinPolicy(t *testing.T) {
-	t.Parallel()
-
-	var stderr strings.Builder
-	_, err := Run(context.Background(), &Execution{
-		Script: "builtin -- false\n",
-		Policy: policy.NewStatic(&policy.Config{
-			AllowedCommands: []string{"builtin"},
-		}),
-		Stderr: &stderr,
-	})
-	var status interp.ExitStatus
-	if !errors.As(err, &status) {
-		t.Fatalf("Run() error = %v, want exit status", err)
-	}
-	if status != 126 {
-		t.Fatalf("exit status = %d, want 126", status)
-	}
-	if got := stderr.String(); !strings.Contains(got, `command "false" denied: not in allowlist`) {
-		t.Fatalf("stderr = %q, want false policy denial", got)
 	}
 }
 

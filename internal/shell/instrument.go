@@ -5,14 +5,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 	"github.com/veypi/vsh/shell/syntax"
 )
 
 const loopIterCommandName = "__jb_loop_iter"
 
-func instrumentLoopBudgets(program *syntax.File, pol policy.Policy, loopNamespace string) error {
-	if program == nil || pol == nil || pol.Limits().MaxLoopIterations <= 0 {
+func instrumentLoopBudgets(program *syntax.File, limits limits.Limits, loopNamespace string) error {
+	if program == nil || limits.MaxLoopIterations <= 0 {
 		return nil
 	}
 

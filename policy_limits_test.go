@@ -6,12 +6,11 @@ import (
 	"testing"
 
 	"github.com/veypi/vsh/commands"
-	"github.com/veypi/vsh/policy"
 )
 
 func TestMaxCommandCountEnforced(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxCommandCount: 5})
+	rt := newRuntimeWithLimits(t, Limits{MaxCommandCount: 5})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo 1\necho 2\necho 3\necho 4\necho 5\necho 6\necho 7\n",
@@ -29,7 +28,7 @@ func TestMaxCommandCountEnforced(t *testing.T) {
 
 func TestMaxCommandCountResetsBetweenExecs(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxCommandCount: 3})
+	rt := newRuntimeWithLimits(t, Limits{MaxCommandCount: 3})
 	session, err := rt.NewSession(context.Background())
 	if err != nil {
 		t.Fatalf("NewSession() error = %v", err)
@@ -61,7 +60,7 @@ func TestMaxCommandCountResetsBetweenExecs(t *testing.T) {
 
 func TestMaxCommandCountCountsCommandsInSubshells(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxCommandCount: 5})
+	rt := newRuntimeWithLimits(t, Limits{MaxCommandCount: 5})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo 1\n(echo 2; echo 3; echo 4)\necho 5\necho 6\n",
@@ -79,7 +78,7 @@ func TestMaxCommandCountCountsCommandsInSubshells(t *testing.T) {
 
 func TestMaxCommandCountCountsPipelineStages(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxCommandCount: 2})
+	rt := newRuntimeWithLimits(t, Limits{MaxCommandCount: 2})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo a | cat\necho b | cat\necho c | cat\n",
@@ -97,7 +96,7 @@ func TestMaxCommandCountCountsPipelineStages(t *testing.T) {
 
 func TestMaxCommandCountAllowsCommandsWithinLimit(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxCommandCount: 10})
+	rt := newRuntimeWithLimits(t, Limits{MaxCommandCount: 10})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo 1\necho 2\necho 3\n",
@@ -115,7 +114,7 @@ func TestMaxCommandCountAllowsCommandsWithinLimit(t *testing.T) {
 
 func TestMaxCommandCountDoesNotChargeRuntimePrelude(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxCommandCount: 2})
+	rt := newRuntimeWithLimits(t, Limits{MaxCommandCount: 2})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "cd /tmp\npwd\n",
@@ -141,14 +140,9 @@ func TestMaxCommandCountCountsUserCommandsWithInternalPrefix(t *testing.T) {
 
 	rt := newRuntime(t, &Config{
 		Registry: registry,
-		Policy: policy.NewStatic(&policy.Config{
-			AllowedCommands: registry.Names(),
-			ReadRoots:       []string{"/"},
-			WriteRoots:      []string{"/"},
-			Limits: policy.Limits{
-				MaxCommandCount: 1,
-			},
-		}),
+		Limits: Limits{
+			MaxCommandCount: 1,
+		},
 	})
 	session, err := rt.NewSession(context.Background())
 	if err != nil {
@@ -172,7 +166,7 @@ func TestMaxCommandCountCountsUserCommandsWithInternalPrefix(t *testing.T) {
 func TestMaxCommandCountDoesNotChargePreludeHelpersForBootstrapPathCollision(t *testing.T) {
 	t.Parallel()
 
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxCommandCount: 2})
+	rt := newRuntimeWithLimits(t, Limits{MaxCommandCount: 2})
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		ScriptPath: "<vsh-prelude>",
 		Script:     "cd /tmp\npwd\n",

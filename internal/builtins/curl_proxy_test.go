@@ -13,7 +13,7 @@ import (
 func curlProxyOf(t *testing.T, script string) string {
 	t.Helper()
 	client := &curlStubClient{}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 	result := mustExecSession(t, session, script)
 	if result.ExitCode != 0 {
 		t.Fatalf("ExitCode = %d, want 0; stderr=%q", result.ExitCode, result.Stderr)

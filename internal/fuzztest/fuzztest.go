@@ -10,8 +10,6 @@ import (
 
 	"github.com/veypi/vsh"
 	"github.com/veypi/vsh/commands"
-	"github.com/veypi/vsh/network"
-	"github.com/veypi/vsh/policy"
 )
 
 const (
@@ -22,9 +20,7 @@ const (
 )
 
 type RuntimeOptions struct {
-	Registry      commands.CommandRegistry
-	NetworkClient network.Client
-	Policy        policy.Policy
+	Registry commands.CommandRegistry
 }
 
 type assertOptions struct {
@@ -35,27 +31,17 @@ type assertOptions struct {
 func NewRuntime(tb testing.TB, opts RuntimeOptions) *vsh.Runtime {
 	tb.Helper()
 
-	pol := opts.Policy
-	if pol == nil {
-		pol = policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxCommandCount:      200,
-				MaxGlobOperations:    2000,
-				MaxLoopIterations:    200,
-				MaxSubstitutionDepth: 8,
-				MaxStdoutBytes:       16 << 10,
-				MaxStderrBytes:       16 << 10,
-				MaxFileBytes:         128 << 10,
-			},
-		})
-	}
-
 	rt, err := vsh.New(vsh.WithConfig(&vsh.Config{
-		Registry:      opts.Registry,
-		NetworkClient: opts.NetworkClient,
-		Policy:        pol,
+		Registry: opts.Registry,
+		Limits: vsh.Limits{
+			MaxCommandCount:      200,
+			MaxGlobOperations:    2000,
+			MaxLoopIterations:    200,
+			MaxSubstitutionDepth: 8,
+			MaxStdoutBytes:       16 << 10,
+			MaxStderrBytes:       16 << 10,
+			MaxFileBytes:         128 << 10,
+		},
 	}))
 	if err != nil {
 		tb.Fatalf("vsh.New() error = %v", err)

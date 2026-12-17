@@ -10,18 +10,17 @@ import (
 	"testing"
 
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 	"github.com/veypi/vsh/shell/syntax"
 )
 
-func newTestProcSubstManager(pol policy.Policy) *procSubstManager {
-	return newProcSubstManager(pol, "/home/agent/project", "/home/agent", nil)
+func newTestProcSubstManager() *procSubstManager {
+	return newProcSubstManager(nil)
 }
 
 func TestProcSubstFSReadPathIsNamedPipeAndOneShot(t *testing.T) {
 	t.Parallel()
 
-	manager := newTestProcSubstManager(nil)
+	manager := newTestProcSubstManager()
 	defer manager.Close()
 	endpoint, err := manager.endpoint(context.Background(), &syntax.ProcSubst{Op: syntax.CmdIn})
 	if err != nil {
@@ -78,7 +77,7 @@ func TestProcSubstFSReadPathIsNamedPipeAndOneShot(t *testing.T) {
 func TestProcSubstFSWritePathEnforcesWriteOnly(t *testing.T) {
 	t.Parallel()
 
-	manager := newTestProcSubstManager(nil)
+	manager := newTestProcSubstManager()
 	defer manager.Close()
 	endpoint, err := manager.endpoint(context.Background(), &syntax.ProcSubst{Op: syntax.CmdOut})
 	if err != nil {
@@ -116,7 +115,7 @@ func TestProcSubstFSWritePathEnforcesWriteOnly(t *testing.T) {
 func TestProcSubstConsumerCloseUnblocksProducer(t *testing.T) {
 	t.Parallel()
 
-	manager := newTestProcSubstManager(nil)
+	manager := newTestProcSubstManager()
 	defer manager.Close()
 	endpoint, err := manager.endpoint(context.Background(), &syntax.ProcSubst{Op: syntax.CmdIn})
 	if err != nil {
@@ -143,7 +142,7 @@ func TestProcSubstConsumerCloseUnblocksProducer(t *testing.T) {
 func TestProcSubstManagerCloseUnblocksEndpoints(t *testing.T) {
 	t.Parallel()
 
-	manager := newTestProcSubstManager(nil)
+	manager := newTestProcSubstManager()
 	endpoint, err := manager.endpoint(context.Background(), &syntax.ProcSubst{Op: syntax.CmdIn})
 	if err != nil {
 		t.Fatalf("endpoint() error = %v", err)
@@ -156,20 +155,17 @@ func TestProcSubstManagerCloseUnblocksEndpoints(t *testing.T) {
 	}
 }
 
-func TestProcSubstManagerChoosesPolicyAllowedRoot(t *testing.T) {
+func TestProcSubstManagerUsesVirtualEndpointRoot(t *testing.T) {
 	t.Parallel()
 
-	manager := newTestProcSubstManager(policy.NewStatic(&policy.Config{
-		ReadRoots:  []string{"/home/agent"},
-		WriteRoots: []string{"/home/agent"},
-	}))
+	manager := newTestProcSubstManager()
 	defer manager.Close()
 
 	endpoint, err := manager.endpoint(context.Background(), &syntax.ProcSubst{Op: syntax.CmdOut})
 	if err != nil {
 		t.Fatalf("endpoint() error = %v", err)
 	}
-	if !strings.HasPrefix(endpoint.Path, "/home/agent/") {
-		t.Fatalf("endpoint.Path = %q, want /home/agent/ prefix", endpoint.Path)
+	if !strings.HasPrefix(endpoint.Path, "/.vsh-procsub/") {
+		t.Fatalf("endpoint.Path = %q, want /.vsh-procsub/ prefix", endpoint.Path)
 	}
 }

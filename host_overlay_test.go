@@ -8,8 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/veypi/vsh/policy"
 )
 
 const hostOverlayVirtualRoot = "/home/agent/project"
@@ -119,7 +117,7 @@ func TestOverlayHostLowerDotDotReadCannotEscapeMountedRoot(t *testing.T) {
 	}
 }
 
-func TestOverlayHostLowerDefaultPolicyDeniesSymlinkTraversal(t *testing.T) {
+func TestOverlayHostLowerAllowsInRootSymlinkReads(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "target.txt"), []byte("hello\n"), 0o644); err != nil {
@@ -132,41 +130,6 @@ func TestOverlayHostLowerDefaultPolicyDeniesSymlinkTraversal(t *testing.T) {
 	rt := newRuntime(t, &Config{
 		FileSystem: HostDirectoryFileSystem(root, HostDirectoryOptions{
 			MountPoint: hostOverlayVirtualRoot,
-		}),
-	})
-
-	result, err := rt.Run(context.Background(), &ExecutionRequest{
-		Script: "cat link.txt\n",
-	})
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-	if result.ExitCode != 126 {
-		t.Fatalf("ExitCode = %d, want 126", result.ExitCode)
-	}
-	if !strings.Contains(result.Stderr, "symlink traversal denied") {
-		t.Fatalf("Stderr = %q, want symlink denial", result.Stderr)
-	}
-}
-
-func TestOverlayHostLowerFollowModeAllowsInRootSymlinkReads(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "target.txt"), []byte("hello\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
-	}
-	if err := os.Symlink("target.txt", filepath.Join(root, "link.txt")); err != nil {
-		t.Fatalf("Symlink() error = %v", err)
-	}
-
-	rt := newRuntime(t, &Config{
-		FileSystem: HostDirectoryFileSystem(root, HostDirectoryOptions{
-			MountPoint: hostOverlayVirtualRoot,
-		}),
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{hostOverlayVirtualRoot, "/usr/bin", "/bin"},
-			WriteRoots:  []string{hostOverlayVirtualRoot},
-			SymlinkMode: policy.SymlinkFollow,
 		}),
 	})
 
@@ -184,7 +147,7 @@ func TestOverlayHostLowerFollowModeAllowsInRootSymlinkReads(t *testing.T) {
 	}
 }
 
-func TestOverlayHostLowerFollowModeStillBlocksWritesThroughOutsideSymlink(t *testing.T) {
+func TestOverlayHostLowerBlocksWritesThroughOutsideSymlink(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	outsideRoot := t.TempDir()
@@ -198,11 +161,6 @@ func TestOverlayHostLowerFollowModeStillBlocksWritesThroughOutsideSymlink(t *tes
 	rt := newRuntime(t, &Config{
 		FileSystem: HostDirectoryFileSystem(root, HostDirectoryOptions{
 			MountPoint: hostOverlayVirtualRoot,
-		}),
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{hostOverlayVirtualRoot, "/usr/bin", "/bin"},
-			WriteRoots:  []string{hostOverlayVirtualRoot},
-			SymlinkMode: policy.SymlinkFollow,
 		}),
 	})
 

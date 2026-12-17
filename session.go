@@ -19,7 +19,7 @@ import (
 	"github.com/veypi/vsh/internal/builtins"
 	"github.com/veypi/vsh/internal/shell"
 	"github.com/veypi/vsh/internal/shellstate"
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 	"github.com/veypi/vsh/trace"
 )
 
@@ -115,7 +115,7 @@ func (s *Session) exec(ctx context.Context, req *ExecutionRequest) (*ExecutionRe
 		hasVisiblePWD = false
 	}
 
-	limits := s.cfg.Policy.Limits()
+	limits := s.cfg.Limits
 	stripANSI := !s.cfg.PreserveANSI
 	stdout := newCaptureBuffer(limits.MaxStdoutBytes, stripANSI)
 	stderr := newCaptureBuffer(limits.MaxStderrBytes, stripANSI)
@@ -196,10 +196,9 @@ func (s *Session) exec(ctx context.Context, req *ExecutionRequest) (*ExecutionRe
 		Stdout:           stdoutWriter,
 		Stderr:           stderrWriter,
 		FS:               s.fs,
-		Network:          s.cfg.NetworkClient,
 		WalkPolicy:       s.cfg.WalkPolicy,
 		Registry:         s.cfg.Registry,
-		Policy:           s.cfg.Policy,
+		Limits:           s.cfg.Limits,
 		Trace:            recorder,
 		AnalysisObserver: s.cfg.AnalysisObserver,
 		Now:              s.now,
@@ -270,7 +269,7 @@ func (s *Session) loadExecutionScript(ctx context.Context, req *ExecutionRequest
 	inv := commands.NewInvocation(&commands.InvocationOptions{
 		Cwd:        workDir,
 		FileSystem: s.fs,
-		Policy:     s.cfg.Policy,
+		Limits:     s.cfg.Limits,
 		Trace:      recorder,
 	})
 	data, err := inv.FS.ReadFile(ctx, req.ScriptPath)
@@ -378,10 +377,9 @@ func (s *Session) interact(ctx context.Context, req *InteractiveRequest) (*Inter
 		Stdout:           writerOrDiscard(req.Stdout),
 		Stderr:           writerOrDiscard(req.Stderr),
 		FS:               s.fs,
-		Network:          s.cfg.NetworkClient,
 		WalkPolicy:       s.cfg.WalkPolicy,
 		Registry:         s.cfg.Registry,
-		Policy:           s.cfg.Policy,
+		Limits:           s.cfg.Limits,
 		Trace:            recorder,
 		AnalysisObserver: s.cfg.AnalysisObserver,
 		Now:              s.now,
@@ -418,16 +416,12 @@ func (s *Session) FileSystem() gbfs.FileSystem {
 	return s.fs
 }
 
-// Limits returns the effective runtime policy limits for the session.
-//
-// This is mainly useful for integrations that need to align pre-execution
-// behavior with the same caps the runtime enforces during command and file
-// reads.
-func (s *Session) Limits() policy.Limits {
-	if s == nil || s.cfg.Policy == nil {
-		return policy.Limits{}
+// Limits returns the execution-resource budgets for the session.
+func (s *Session) Limits() limits.Limits {
+	if s == nil {
+		return limits.Limits{}
 	}
-	return s.cfg.Policy.Limits()
+	return s.cfg.Limits
 }
 
 func resolveWorkDir(defaultDir, workDir string) string {

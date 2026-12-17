@@ -4,13 +4,11 @@ import (
 	"context"
 	"strings"
 	"testing"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func TestMaxSubstitutionDepthEnforced(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxSubstitutionDepth: 2})
+	rt := newRuntimeWithLimits(t, Limits{MaxSubstitutionDepth: 2})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo $(echo $(echo $(echo too-deep)))\n",
@@ -28,7 +26,7 @@ func TestMaxSubstitutionDepthEnforced(t *testing.T) {
 
 func TestMaxSubstitutionDepthAllowsNestedCommandSubstitutionWithinLimit(t *testing.T) {
 	t.Parallel()
-	rt := newRuntimeWithLimits(t, policy.Limits{MaxSubstitutionDepth: 2})
+	rt := newRuntimeWithLimits(t, Limits{MaxSubstitutionDepth: 2})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo $(echo $(echo ok))\n",
@@ -47,13 +45,9 @@ func TestMaxSubstitutionDepthAllowsNestedCommandSubstitutionWithinLimit(t *testi
 func TestMaxGlobOperationsEnforced(t *testing.T) {
 	t.Parallel()
 	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxGlobOperations: 1,
-			},
-		}),
+		Limits: Limits{
+			MaxGlobOperations: 1,
+		},
 	})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/globtest", 0o755); err != nil {
@@ -79,13 +73,9 @@ func TestMaxGlobOperationsEnforced(t *testing.T) {
 func TestMaxGlobOperationsAllowsExpansionWithinLimit(t *testing.T) {
 	t.Parallel()
 	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxGlobOperations: 10,
-			},
-		}),
+		Limits: Limits{
+			MaxGlobOperations: 10,
+		},
 	})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/globtest", 0o755); err != nil {
@@ -111,13 +101,9 @@ func TestMaxGlobOperationsAllowsExpansionWithinLimit(t *testing.T) {
 func TestMaxGlobOperationsAccumulateAcrossChunks(t *testing.T) {
 	t.Parallel()
 	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxGlobOperations: 3,
-			},
-		}),
+		Limits: Limits{
+			MaxGlobOperations: 3,
+		},
 	})
 
 	if err := session.FileSystem().MkdirAll(context.Background(), "/tmp/globtest", 0o755); err != nil {

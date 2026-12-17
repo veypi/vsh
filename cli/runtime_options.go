@@ -14,7 +14,6 @@ import (
 
 	"github.com/veypi/vsh"
 	"github.com/veypi/vsh/internal/builtins"
-	"github.com/veypi/vsh/policy"
 )
 
 type runtimeOptions struct {
@@ -588,7 +587,7 @@ func newRuntime(cfg Config, opts *runtimeOptions) (*vsh.Runtime, error) {
 	allOpts := append([]vsh.Option(nil), cfg.BaseOptions...)
 	allOpts = append(allOpts, runtimeOpts...)
 	if runtimeOptsCopy.maxFileBytes > 0 {
-		allOpts = append(allOpts, vsh.WithLimitOverrides(policy.Limits{
+		allOpts = append(allOpts, vsh.WithLimits(vsh.Limits{
 			MaxFileBytes: runtimeOptsCopy.maxFileBytes,
 		}))
 	}

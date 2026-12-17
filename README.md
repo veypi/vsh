@@ -24,17 +24,16 @@ fmt.Print(res.Stdout)   // 3
 
 - **进程内执行**：`cat`/`ls`/`grep`/`sed`/`awk`… 都是 Go 实现，不 fork 宿主 shell；
   外部程序能力由调用方显式提供，默认不存在。`WithFileCommandResolver` 只把已解析文件
-  转成普通命令实现，之后与其他命令经过同一个 `AllowExec` 准入口。
+  转成普通命令实现，与其他命令走同一条调度路径。
 - **一切能力经注入**：命令表（`WithRegistry`）、文件系统（`WithFileSystem` /
-  `WithWorkspace`）、网络（`WithNetworkClient` / `WithHTTPAccess`）都由调用方装配。
-  引擎只负责虚拟 shell 语义与统一命令准入，不知道审批、用户、凭据或审计的存在，
-  也不提供 OS/原生进程沙箱。
-- **默认即虚拟化**：不带选项时是内存文件系统（`/home/agent`）+ 内建命令 + 静态策略 +
+  `WithWorkspace`）、网络（`vsh.NewCurl(client)` 注册带规则的客户端）都由调用方装配。
+  引擎只负责虚拟 shell 语义，不知道审批、用户、凭据或审计的存在：文件、命令、网络
+  授权都由注入的能力实例决定，vsh 自身不做任何准入，也不提供 OS/原生进程沙箱。
+- **默认即虚拟化**：不带选项时是内存文件系统（`/home/agent`）+ 内建命令 + 默认限额 +
   无网络；每个 `Session` 一份独立状态，同一会话内串行、会话之间隔离。这些是进程内
   虚拟运行环境，不是对宿主原生进程的安全隔离承诺。
 - **可观测**：`WithTracing` / `WithLogger` / `WithAnalysisObserver` 输出结构化事件。
-- **有配额**：命令数、循环次数、glob 次数、输出大小等经 `WithPolicy` /
-  `WithLimitOverrides` 收紧，避免不可信脚本拖垮宿主。
+- **有配额**：命令数、循环次数、glob 次数、输出大小等经 `WithLimits` 收紧，避免不可信脚本拖垮宿主。
 
 ## 安装
 
@@ -82,11 +81,12 @@ func main() {
 挂真实目录、开受控网络、追加自定义命令：
 
 ```go
+reg := vsh.DefaultRegistry()                      // 自定义命令可覆盖同名内建
+reg.Register(vsh.NewCurl(client))                 // curl 持有调用方的网络客户端
 rt, err := vsh.New(
-	vsh.WithWorkspace("/srv/app"),                 // 宿主目录挂进沙箱
-	vsh.WithHTTPAccess("https://api.example.com"), // curl 只允许该前缀
-	vsh.WithRegistry(reg),                         // 自定义命令，可覆盖同名内建
-	vsh.WithLimitOverrides(policy.Limits{MaxCommandCount: 2000}),
+	vsh.WithWorkspace("/srv/app"),                 // 宿主目录挂进虚拟文件系统
+	vsh.WithRegistry(reg),
+	vsh.WithLimits(vsh.Limits{MaxCommandCount: 2000}),
 )
 res, err := rt.Run(ctx, &vsh.ExecutionRequest{Script: `cat data/*.json | jq -r .id`})
 ```
@@ -114,14 +114,14 @@ vsh -i                                                 # 交互式
 | --- | --- |
 | `WithRegistry` | 命令表；裸名查找顺序 = Registry → 真实 PATH；显式路径先查相同注册键，再查文件 |
 | `WithFileSystem` / `WithWorkspace` / `WithWorkingDir` | 文件系统后端与会话初始 cwd |
-| `WithNetworkClient` / `WithNetwork` / `WithHTTPAccess` | 网络出口与允许前缀 |
-| `WithPolicy` / `WithLimitOverrides` | 统一 `AllowExec` 命令准入、虚拟资源策略与配额 |
+| `vsh.NewCurl(client)` | 把绑定到调用方 `network.Client` 的 curl 注册进命令表；vsh 不持有网络配置 |
+| `WithLimits` | 执行资源预算（命令数、循环、glob、输出与文件大小）；不含任何授权 |
 | `WithFileCommandResolver` | 可选文件命令解析器；只构造普通 `commands.Command`，进程隔离由调用方实现负责 |
 | `WithTracing` / `WithLogger` / `WithAnalysisObserver` | 结构化事件、日志、只读语义观察 |
 | `WithBaseEnv` | 子进程基础环境 |
 | `WithPreserveANSI` | 保留非交互 stdout/stderr 里的 ANSI 转义序列（默认剥离；交互会话不受影响） |
 
-公开子包：`commands`（命令编写与注册）、`fs`（文件系统后端）、`policy`（限额与策略）、
+公开子包：`commands`（命令编写与注册）、`fs`（文件系统后端）、`limits`（执行资源预算）、
 `network`（HTTP 客户端）、`shell/syntax`（语法树）、`trace`（事件模型）。
 `internal/*` 与未在文档中列出的子包不属于公开 API。
 
@@ -156,7 +156,7 @@ OAuth 网络扩展等。
 
 - 目标是 **bash 兼容子集**，不是 bash 完整实现；契约以 [docs/reference/spec.md](docs/reference/spec.md) 为准。
 - vsh 是虚拟 shell，不提供 OS/原生进程沙箱；外部程序实现需要什么隔离由调用方自行提供。
-- 默认没有外部程序能力：`ls` 之类走内建实现；只有显式配置文件命令解析器并提供允许该命令的策略，才可能执行真实程序。
+- 默认没有外部程序能力：`ls` 之类走内建实现；只有显式配置文件命令解析器（由它的命令实现决定是否放行、如何隔离），才可能执行真实程序。
 - Registry 命中优先于 PATH；显式路径（`/bin/ls`）先查完全相同的注册键，再访问真实文件，不会生成/修复 stub 目录。
 - 单个 Session 内执行是串行的；并发请用多个 Session。
 - Windows 的路径与环境在入口按 `/c/...` 规范形归一、OS 出口还原；不解析原生分号 `PATH`。

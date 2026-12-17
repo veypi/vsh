@@ -28,21 +28,22 @@ at the end of this file.
 - **In-process execution**: `cat`, `ls`, `grep`, `sed`, `awk`… are Go implementations; the
   host shell is never forked. External-program capability is explicitly supplied by the caller
   and absent by default. `WithFileCommandResolver` turns a resolved file into an ordinary
-  command implementation, which then passes through the same `AllowExec` gate as every other command.
+  command implementation that is dispatched like every other command.
 - **Every capability is injected**: command table (`WithRegistry`), filesystem
-  (`WithFileSystem` / `WithWorkspace`), network (`WithNetworkClient` / `WithHTTPAccess`).
-  The engine implements virtual-shell semantics and uniform command admission. It knows
-  nothing about approvals, users, credentials or auditing, and provides no OS/native-process
-  sandbox.
+  (`WithFileSystem` / `WithWorkspace`), network (`vsh.NewCurl(client)` registers a curl bound
+  to the caller's client). The engine implements virtual-shell semantics only. It knows
+  nothing about approvals, users, credentials or auditing: filesystem, command and network
+  authorization are decided by the injected capability instances, vsh performs no admission
+  of its own, and it provides no OS/native-process sandbox.
 - **Virtualized by default**: with no options you get an in-memory filesystem
-  (`/home/agent`), built-in commands, a static policy and no network. Each `Session` owns
-  its state; execution is serial within a session and isolated between sessions. These are
-  in-process virtual runtime boundaries, not a native-process isolation guarantee.
+  (`/home/agent`), built-in commands, the default execution budgets and no network. Each
+  `Session` owns its state; execution is serial within a session and isolated between
+  sessions. These are in-process virtual runtime boundaries, not a native-process isolation
+  guarantee.
 - **Observable**: `WithTracing`, `WithLogger` and `WithAnalysisObserver` emit structured
   events.
 - **Quotaed**: command count, loop iterations, glob count, output size and more can be
-  tightened via `WithPolicy` / `WithLimitOverrides`, so untrusted scripts cannot drag the
-  host down.
+  tightened via `WithLimits`, so untrusted scripts cannot drag the host down.
 
 ## Install
 
@@ -90,11 +91,12 @@ func main() {
 Mount a real directory, open controlled network access, add your own commands:
 
 ```go
+reg := vsh.DefaultRegistry()                       // custom commands may override built-ins
+reg.Register(vsh.NewCurl(client))                  // curl carries the caller's network client
 rt, err := vsh.New(
-	vsh.WithWorkspace("/srv/app"),                  // host directory mounted into the sandbox
-	vsh.WithHTTPAccess("https://api.example.com"),  // curl may only reach this prefix
-	vsh.WithRegistry(reg),                          // custom commands; may override built-ins
-	vsh.WithLimitOverrides(policy.Limits{MaxCommandCount: 2000}),
+	vsh.WithWorkspace("/srv/app"),                  // host directory mounted into the virtual filesystem
+	vsh.WithRegistry(reg),
+	vsh.WithLimits(vsh.Limits{MaxCommandCount: 2000}),
 )
 res, err := rt.Run(ctx, &vsh.ExecutionRequest{Script: `cat data/*.json | jq -r .id`})
 ```
@@ -123,16 +125,16 @@ the harness used to run the GNU coreutils test suite against the built-ins.
 | --- | --- |
 | `WithRegistry` | Command table; bare-name lookup order = registry → real `PATH`; an explicit path checks the identical registry key before files |
 | `WithFileSystem` / `WithWorkspace` / `WithWorkingDir` | Filesystem backend and the session's initial cwd |
-| `WithNetworkClient` / `WithNetwork` / `WithHTTPAccess` | Network egress and the allowed URL prefixes |
-| `WithPolicy` / `WithLimitOverrides` | Unified `AllowExec` admission, virtual-resource policy and quotas |
+| `vsh.NewCurl(client)` | Registers a curl bound to the caller's `network.Client`; vsh holds no network configuration |
+| `WithLimits` | Execution-resource budgets (command count, loops, globs, output and file size); carries no authorization |
 | `WithFileCommandResolver` | Optional file-command resolver; constructs regular `commands.Command` values, while process isolation remains the caller implementation's responsibility |
 | `WithTracing` / `WithLogger` / `WithAnalysisObserver` | Structured events, logs, read-only semantic observation |
 | `WithBaseEnv` | Base environment for child processes |
 | `WithPreserveANSI` | Keep ANSI escape sequences in non-interactive stdout/stderr (stripped by default; interactive sessions are unaffected) |
 
 Public sub-packages: `commands` (authoring and registering commands), `fs` (filesystem
-backends), `policy` (limits and policy), `network` (HTTP client), `shell/syntax` (syntax
-tree), `trace` (event model). `internal/*` and anything not listed here is not public API.
+backends), `limits` (execution-resource budgets), `network` (HTTP client), `shell/syntax`
+(syntax tree), `trace` (event model). `internal/*` and anything not listed here is not public API.
 
 ## contrib
 
@@ -170,7 +172,8 @@ custom commands (zstd), a harness overlay, OAuth network extensions, and more.
 - vsh is a virtual shell, not an OS/native-process sandbox. Any isolation required by an
   external-program command must be supplied by its caller-provided implementation.
 - No external-program capability exists by default: `ls` and friends run as built-ins. A real
-  program requires both an explicitly configured file-command resolver and a policy that admits the command.
+  program requires an explicitly configured file-command resolver, whose command implementation
+  decides whether and how the program may run.
 - Registry hits take priority over `PATH`; an explicit path (`/bin/ls`) checks the identical
   registry key before touching real files and never creates or repairs stub directories.
 - Execution within one session is serial; use several sessions for concurrency.

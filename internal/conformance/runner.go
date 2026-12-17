@@ -26,7 +26,6 @@ import (
 	gbfs "github.com/veypi/vsh/fs"
 	"github.com/veypi/vsh/internal/builtins"
 	"github.com/veypi/vsh/internal/testutil"
-	"github.com/veypi/vsh/policy"
 	"github.com/veypi/vsh/shell/syntax"
 	"github.com/veypi/vsh/shellvariant"
 )
@@ -405,9 +404,6 @@ func runGBash(ctx context.Context, cfg *SuiteConfig, oraclePath, specPath, works
 		vsh.WithFileSystem(virtualWorkspaceFileSystem(specPath, workspace, vshWorkspaceRoot(specPath))),
 		vsh.WithRegistry(vshRegistry(cfg)),
 	)
-	if cfg := vshPolicyConfig(specPath); cfg != nil {
-		opts = append(opts, vsh.WithPolicy(policy.NewStatic(cfg)))
-	}
 	//nolint:contextcheck // vsh.New does not accept context; the created runtime is only used inside this ctx-scoped run.
 	rt, err := vsh.New(opts...)
 	if err != nil {
@@ -1129,32 +1125,6 @@ func useScopedGlobWorkspace(specPath string) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-func vshPolicyConfig(specPath string) *policy.Config {
-	switch specPath {
-	case "oils/builtin-cd.test.sh":
-		return &policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			Limits:      vshPolicyLimits(),
-			SymlinkMode: policy.SymlinkFollow,
-		}
-	default:
-		return nil
-	}
-}
-
-func vshPolicyLimits() policy.Limits {
-	return policy.Limits{
-		MaxCommandCount:      10000,
-		MaxGlobOperations:    100000,
-		MaxLoopIterations:    10000,
-		MaxSubstitutionDepth: 50,
-		MaxStdoutBytes:       1 << 20,
-		MaxStderrBytes:       1 << 20,
-		MaxFileBytes:         8 << 20,
 	}
 }
 

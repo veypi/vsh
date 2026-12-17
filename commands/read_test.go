@@ -3,18 +3,19 @@ package commands
 import (
 	"context"
 	"errors"
+	stdfs "io/fs"
 	"os"
 	"strings"
 	"testing"
 
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 )
 
 func TestReadAllEnforcesMaxFileBytes(t *testing.T) {
 	t.Parallel()
 	inv := &Invocation{
-		Limits: policy.Limits{MaxFileBytes: 3},
+		Limits: limits.Limits{MaxFileBytes: 3},
 	}
 
 	_, err := ReadAll(context.Background(), inv, strings.NewReader("abcd"))
@@ -33,7 +34,7 @@ func TestReadAllStdinUsesInvocationStdin(t *testing.T) {
 	t.Parallel()
 	inv := &Invocation{
 		Stdin:  strings.NewReader("abc"),
-		Limits: policy.Limits{MaxFileBytes: 3},
+		Limits: limits.Limits{MaxFileBytes: 3},
 	}
 
 	data, err := ReadAllStdin(context.Background(), inv)
@@ -62,7 +63,6 @@ func TestCommandFSReadFileEnforcesMaxFileBytes(t *testing.T) {
 
 	inv := NewInvocation(&InvocationOptions{
 		FileSystem: mem,
-		Policy:     policy.NewStatic(&policy.Config{}),
 	})
 	inv.Limits.MaxFileBytes = 3
 	inv.FS.limits = inv.Limits
@@ -79,30 +79,37 @@ func TestCommandFSReadFileEnforcesMaxFileBytes(t *testing.T) {
 	}
 }
 
-func TestCommandFSOpenFileCreateRequiresWritePolicy(t *testing.T) {
+// denyCreateFS 模拟注入的文件系统拒绝带写意图的创建：授权只由 FS 决定，
+// CommandFS 只透传错误。
+type denyCreateFS struct {
+	gbfs.FileSystem
+	denied string
+}
+
+func (f denyCreateFS) OpenFile(ctx context.Context, name string, flag int, perm stdfs.FileMode) (gbfs.File, error) {
+	if name == f.denied && flag&(os.O_CREATE|os.O_WRONLY|os.O_RDWR) != 0 {
+		return nil, &os.PathError{Op: "open", Path: name, Err: stdfs.ErrPermission}
+	}
+	return f.FileSystem.OpenFile(ctx, name, flag, perm)
+}
+
+func TestCommandFSOpenFileCreatePropagatesFilesystemPermission(t *testing.T) {
 	t.Parallel()
 
 	mem := gbfs.NewMemory()
 	inv := NewInvocation(&InvocationOptions{
-		FileSystem: mem,
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/tmp"},
-		}),
+		FileSystem: denyCreateFS{FileSystem: mem, denied: "/escape.txt"},
 	})
 
 	_, err := inv.FS.OpenFile(context.Background(), "/escape.txt", os.O_CREATE|os.O_RDONLY, 0o644)
 	if err == nil {
-		t.Fatal("OpenFile() error = nil, want write policy denial")
+		t.Fatal("OpenFile() error = nil, want filesystem permission denial")
 	}
-	if got := err.Error(); got != "write \"/escape.txt\" denied: outside allowed roots" {
-		t.Fatalf("OpenFile() error = %q, want %q", got, "write \"/escape.txt\" denied: outside allowed roots")
+	if !errors.Is(err, stdfs.ErrPermission) {
+		t.Fatalf("OpenFile() error = %v, want fs.ErrPermission", err)
 	}
 	if code, ok := ExitCode(err); !ok || code != 126 {
 		t.Fatalf("ExitCode(err) = (%d, %v), want (126, true)", code, ok)
-	}
-	if !policy.IsDenied(err) {
-		t.Fatalf("policy.IsDenied(err) = false, want true")
 	}
 	if _, statErr := mem.Stat(context.Background(), "/escape.txt"); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("Stat(/escape.txt) error = %v, want not-exist", statErr)

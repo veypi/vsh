@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/veypi/vsh/internal/shell"
-	"github.com/veypi/vsh/policy"
 )
 
 const (
@@ -26,19 +25,15 @@ func newFuzzRuntime(tb testing.TB) *Runtime {
 	tb.Helper()
 
 	rt, err := New(WithConfig(&Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxCommandCount:      200,
-				MaxGlobOperations:    2000,
-				MaxLoopIterations:    200,
-				MaxSubstitutionDepth: 8,
-				MaxStdoutBytes:       16 << 10,
-				MaxStderrBytes:       16 << 10,
-				MaxFileBytes:         128 << 10,
-			},
-		}),
+		Limits: Limits{
+			MaxCommandCount:      200,
+			MaxGlobOperations:    2000,
+			MaxLoopIterations:    200,
+			MaxSubstitutionDepth: 8,
+			MaxStdoutBytes:       16 << 10,
+			MaxStderrBytes:       16 << 10,
+			MaxFileBytes:         128 << 10,
+		},
 	}))
 	if err != nil {
 		tb.Fatalf("New() error = %v", err)

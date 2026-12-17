@@ -8,8 +8,6 @@ import (
 	"os"
 	"strings"
 	"syscall"
-
-	"github.com/veypi/vsh/policy"
 )
 
 type Unlink struct{}
@@ -39,7 +37,7 @@ func (c *Unlink) Run(ctx context.Context, inv *Invocation) error {
 
 	info, abs, err := lstatPath(ctx, inv, file)
 	if err != nil {
-		if policy.IsDenied(err) {
+		if errors.Is(err, stdfs.ErrPermission) {
 			return err
 		}
 		return exitf(inv, 1, "unlink: cannot unlink %s: %s", quoteGNUOperand(file), unlinkErrorText(err))
@@ -48,7 +46,7 @@ func (c *Unlink) Run(ctx context.Context, inv *Invocation) error {
 		return exitf(inv, 1, "unlink: cannot unlink %s: Is a directory", quoteGNUOperand(file))
 	}
 	if err := inv.FS.Remove(ctx, abs, false); err != nil {
-		if policy.IsDenied(err) {
+		if errors.Is(err, stdfs.ErrPermission) {
 			return err
 		}
 		return exitf(inv, 1, "unlink: cannot unlink %s: %s", quoteGNUOperand(file), unlinkErrorText(err))

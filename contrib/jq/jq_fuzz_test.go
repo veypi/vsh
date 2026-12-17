@@ -8,7 +8,6 @@ import (
 
 	gbruntime "github.com/veypi/vsh"
 	"github.com/veypi/vsh/internal/fuzztest"
-	"github.com/veypi/vsh/policy"
 )
 
 const (
@@ -19,19 +18,6 @@ func newFuzzRuntime(tb testing.TB) *gbruntime.Runtime {
 	tb.Helper()
 	return fuzztest.NewRuntime(tb, fuzztest.RuntimeOptions{
 		Registry: newJQRegistry(tb),
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxCommandCount:      200,
-				MaxGlobOperations:    2000,
-				MaxLoopIterations:    200,
-				MaxSubstitutionDepth: 8,
-				MaxStdoutBytes:       16 << 10,
-				MaxStderrBytes:       16 << 10,
-				MaxFileBytes:         128 << 10,
-			},
-		}),
 	})
 }
 

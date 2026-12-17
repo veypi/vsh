@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/veypi/vsh"
+	"github.com/veypi/vsh/network"
 )
 
 func TestNewRunsSimpleScript(t *testing.T) {
@@ -61,7 +62,7 @@ func TestWithWorkspaceMountsHostDirectory(t *testing.T) {
 	}
 }
 
-func TestWithHTTPAccessEnablesCurl(t *testing.T) {
+func TestRegisteredCurlUsesInjectedNetworkClient(t *testing.T) {
 	t.Parallel()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,7 +74,19 @@ func TestWithHTTPAccessEnablesCurl(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt, err := vsh.New(vsh.WithHTTPAccess(server.URL + "/"))
+	client, err := network.New(&network.Config{
+		AllowedURLPrefixes: []string{server.URL + "/"},
+	})
+	if err != nil {
+		t.Fatalf("network.New() error = %v", err)
+	}
+
+	registry := vsh.DefaultRegistry()
+	if err := registry.Register(vsh.NewCurl(client)); err != nil {
+		t.Fatalf("Register(curl) error = %v", err)
+	}
+
+	rt, err := vsh.New(vsh.WithRegistry(registry))
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}

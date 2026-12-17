@@ -13,7 +13,6 @@ import (
 	"time"
 
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 )
 
 func TestFindSkipsUnresolvableRelativeSymlinksDuringTraversal(t *testing.T) {
@@ -34,11 +33,6 @@ func TestFindSkipsUnresolvableRelativeSymlinksDuringTraversal(t *testing.T) {
 		FileSystem: CustomFileSystem(gbfs.FactoryFunc(func(context.Context) (gbfs.FileSystem, error) {
 			return gbfs.NewReadWrite(gbfs.ReadWriteOptions{Root: root})
 		}), "/"),
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/", "/usr/bin", "/bin"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
 	})
 
 	result := mustExecSession(t, session, "find /work -type f\n")
@@ -419,11 +413,6 @@ func TestFindSymlinkBehavior(t *testing.T) {
 			FileSystem: CustomFileSystem(gbfs.FactoryFunc(func(context.Context) (gbfs.FileSystem, error) {
 				return gbfs.NewMemory(), nil
 			}), "/"),
-			Policy: policy.NewStatic(&policy.Config{
-				ReadRoots:   []string{"/links", "/usr/bin", "/bin"},
-				WriteRoots:  []string{"/links"},
-				SymlinkMode: policy.SymlinkFollow,
-			}),
 		})
 
 		writeSessionFile(t, session, "/links/target.txt", []byte("target"))
@@ -448,29 +437,6 @@ func TestFindSymlinkBehavior(t *testing.T) {
 		}
 	})
 
-	t.Run("default policy still denies symlink traversal", func(t *testing.T) {
-		t.Parallel()
-
-		session := newSession(t, &Config{
-			FileSystem: CustomFileSystem(gbfs.FactoryFunc(func(context.Context) (gbfs.FileSystem, error) {
-				return gbfs.NewMemory(), nil
-			}), "/"),
-		})
-
-		writeSessionFile(t, session, "/links/target.txt", []byte("target"))
-		if err := session.FileSystem().Symlink(context.Background(), "target.txt", "/links/file-link"); err != nil {
-			t.Fatalf("Symlink(file-link) error = %v", err)
-		}
-
-		result := mustExecSession(t, session, "find /links/file-link -type f\n")
-		if result.ExitCode != 126 {
-			t.Fatalf("ExitCode = %d, want 126; stderr=%q", result.ExitCode, result.Stderr)
-		}
-		if !strings.Contains(result.Stderr, "symlink traversal denied") {
-			t.Fatalf("Stderr = %q, want symlink denial", result.Stderr)
-		}
-	})
-
 	t.Run("dangling symlink still reports missing root", func(t *testing.T) {
 		t.Parallel()
 
@@ -478,11 +444,6 @@ func TestFindSymlinkBehavior(t *testing.T) {
 			FileSystem: CustomFileSystem(gbfs.FactoryFunc(func(context.Context) (gbfs.FileSystem, error) {
 				return gbfs.NewMemory(), nil
 			}), "/"),
-			Policy: policy.NewStatic(&policy.Config{
-				ReadRoots:   []string{"/links", "/usr/bin", "/bin"},
-				WriteRoots:  []string{"/links"},
-				SymlinkMode: policy.SymlinkFollow,
-			}),
 		})
 
 		if err := session.FileSystem().MkdirAll(context.Background(), "/links", 0o755); err != nil {

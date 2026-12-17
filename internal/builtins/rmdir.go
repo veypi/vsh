@@ -9,8 +9,6 @@ import (
 	"path"
 	"strings"
 	"syscall"
-
-	"github.com/veypi/vsh/policy"
 )
 
 type Rmdir struct{}
@@ -193,9 +191,9 @@ func rmdirPathIsDirectory(ctx context.Context, inv *Invocation, name string) (bo
 	if inv == nil || inv.FS == nil {
 		return false, nil
 	}
-	info, err := inv.FS.StatQuiet(ctx, name)
+	info, err := inv.FS.Stat(ctx, name)
 	if err != nil {
-		if errors.Is(err, stdfs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || policy.IsDenied(err) {
+		if errors.Is(err, stdfs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, stdfs.ErrPermission) {
 			return false, nil
 		}
 		return false, err

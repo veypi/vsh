@@ -33,7 +33,7 @@ func newSandboxJQModuleLoader(ctx context.Context, inv *commands.Invocation, pat
 			return readJQFile(ctx, inv, name)
 		},
 		stat: func(name string) error {
-			_, err := inv.FS.StatQuiet(ctx, name)
+			_, err := inv.FS.Stat(ctx, name)
 			return err
 		},
 	}

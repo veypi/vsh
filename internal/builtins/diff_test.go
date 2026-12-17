@@ -4,8 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func TestDiffSupportsLongFlagAliases(t *testing.T) {
@@ -155,13 +153,7 @@ func TestDiffHelpAndVersionShortCircuitOptionParsing(t *testing.T) {
 
 func TestDiffNoDereferenceReportsSymlinkTypeMismatch(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	writeSessionFile(t, session, "/tmp/regular", []byte("target\n"))
 	if err := session.FileSystem().Symlink(context.Background(), "target", "/tmp/link"); err != nil {

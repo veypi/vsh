@@ -12,10 +12,10 @@ command authors, work in `commands/`.
 ### command.go
 Defines the core command contract and invocation context.
 
-- `Command` — interface: `Name() string`, `Run(ctx, *Invocation) error`. This is the only command-implementation abstraction: Go builtins, lazy commands and external-program adapters all use the same runtime admission path. Implementation-specific policies belong inside the implementation; `exec_policy` admission happens before `Run`.
+- `Command` — interface: `Name() string`, `Run(ctx, *Invocation) error`. This is the only command-implementation abstraction: Go builtins, lazy commands and external-program adapters all use the same dispatch path. vsh performs no admission; implementation-specific policies belong inside the implementation or in the caller's command decorator.
 - `CommandFunc` — function adapter for simple commands
 - `DefineCommand(name, fn)` — wraps a function as a `Command`
-- `Invocation` — runtime context: `Args`, `Env`, `Cwd`, `Stdin`/`Stdout`/`Stderr`, `FS`, `Fetch`, `Exec`, `Interact`, `Limits`
+- `Invocation` — runtime context: `Args`, `Env`, `Cwd`, `Stdin`/`Stdout`/`Stderr`, `FS`, `Exec`, `Interact`, `WalkPolicy`, `Limits`
 - `ExitError{Code, Err}` — error with exit code; use `ExitCode(err)` to extract
 - `Exitf(inv, code, format, args...)` — write to stderr and return an `ExitError`
 - `BrokenPipe(err)` — true when a write to the command's own stdout failed because the downstream consumer closed (`cmd | head`); map it to `ExitError{Code: 141}` instead of returning the raw error, which the interpreter treats as fatal
@@ -39,13 +39,12 @@ Implementation rule:
 - Prefer the shared help renderer before adding command-specific help text.
 
 ### invocation_capabilities.go
-Creates `Invocation` instances and exposes the policy-enforced filesystem wrapper.
+Creates `Invocation` instances and exposes the filesystem wrapper.
 
 - `NewInvocation(opts)` — builds an `Invocation` from `InvocationOptions`
 - `InvocationOptions` — inputs for constructing an invocation
-- `CommandFS` — wraps `gbfs.FileSystem` with policy-aware filesystem operations
+- `CommandFS` — resolves paths against the invocation cwd, forwards to the injected `gbfs.FileSystem`, and records file access tracing
 - `(*CommandFS).ReadFile(ctx, name)` — slurp a file while enforcing `Limits.MaxFileBytes`
-- `FetchFunc` — network callback type using `network.Request` / `network.Response`
 
 ### read.go
 Shared bounded-read helpers for command authors.

@@ -140,9 +140,8 @@ func (c *Cat) RunParsed(ctx context.Context, inv *Invocation, matches *ParsedCom
 
 		input, err := readCatInput(ctx, inv, name)
 		if err != nil {
-			if code, ok := ExitCode(err); ok && code == 126 {
-				return err
-			}
+			// Command admission happens before RunParsed. Errors here are per-file
+			// I/O failures even when the injected FS maps permission to exit 126.
 			failures = append(failures, catErrorMessage(name, catInputLabel(input, name), err))
 			continue
 		}

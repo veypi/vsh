@@ -58,7 +58,7 @@ func TestCurlOutputStreamsBody(t *testing.T) {
 	t.Parallel()
 
 	client := &streamingStubClient{payload: strings.Repeat("blob", 40000)}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -s -o /tmp/out.bin https://api.example.com/blob.bin\n")
 	if result.ExitCode != 0 {
@@ -81,7 +81,7 @@ func TestCurlOutputWritesHeadersFirstWhenIncluding(t *testing.T) {
 	t.Parallel()
 
 	client := &streamingStubClient{payload: "body-bytes"}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -s -i -o /tmp/out.txt https://api.example.com/data\n")
 	if result.ExitCode != 0 {
@@ -104,7 +104,7 @@ func TestCurlOutputFallsBackToBufferedClient(t *testing.T) {
 	client := &curlStubClient{do: func(_ context.Context, req *network.Request) (*network.Response, error) {
 		return &network.Response{StatusCode: 200, Status: "200 OK", Body: []byte("buffered"), URL: req.URL}, nil
 	}}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -s -o /tmp/out.bin https://api.example.com/blob.bin\n")
 	if result.ExitCode != 0 {
@@ -121,7 +121,7 @@ func TestCurlWriteOutReportsStreamedSize(t *testing.T) {
 	t.Parallel()
 
 	client := &streamingStubClient{payload: strings.Repeat("z", 1234)}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -s -o /tmp/out.bin -w '%{size_download}' https://api.example.com/blob.bin\n")
 	if result.ExitCode != 0 {
@@ -178,7 +178,7 @@ func TestCurlStreamsStdoutBeforeResponseEnds(t *testing.T) {
 	defer server.Close()
 	defer releaseAll()
 
-	session := newSession(t, &Config{Network: &NetworkConfig{AllowedURLPrefixes: []string{server.URL}}})
+	session := newCurlSession(t, newNetworkClient(t, &network.Config{AllowedURLPrefixes: []string{server.URL}}))
 	stdout := &notifyWriter{ch: make(chan struct{}, 16)}
 	done := make(chan *ExecutionResult, 1)
 	go func() {
@@ -231,7 +231,7 @@ func TestCurlOutputStreamsLargeFileEndToEnd(t *testing.T) {
 	}))
 	defer server.Close()
 
-	session := newSession(t, &Config{Network: &NetworkConfig{AllowedURLPrefixes: []string{server.URL}}})
+	session := newCurlSession(t, newNetworkClient(t, &network.Config{AllowedURLPrefixes: []string{server.URL}}))
 	result := mustExecSession(t, session, "curl -s -o /tmp/big.bin "+server.URL+"/big.bin\n")
 	if result.ExitCode != 0 {
 		t.Fatalf("ExitCode = %d, want 0; stderr=%q", result.ExitCode, result.Stderr)
@@ -253,7 +253,7 @@ func TestCurlOutputRemovesPartialFileOnFailure(t *testing.T) {
 		payload:   strings.Repeat("partial", 100),
 		streamErr: context.DeadlineExceeded,
 	}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -s -o /tmp/out.bin https://api.example.com/blob.bin\n")
 	if result.ExitCode == 0 {

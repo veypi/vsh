@@ -90,7 +90,7 @@ func TestCurlSupportsAuthCookiesRemoteNameAndWriteOut(t *testing.T) {
 			}, nil
 		},
 	}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session,
 		"curl -s -u user:pass -A 'agent/1.0' -e https://ref.example -b 'a=1; b=2' -c /tmp/cookies.txt -O -w '%{http_code} %{content_type} %{url_effective} %{size_download}' https://api.example.com/files/report.json\n",
@@ -134,7 +134,7 @@ func TestCurlSupportsAuthCookiesRemoteNameAndWriteOut(t *testing.T) {
 func TestCurlPreservesPlatformRelativeURL(t *testing.T) {
 	t.Parallel()
 	client := &curlStubClient{}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 	result := mustExecSession(t, session, "curl -s /skills/cloud/demo/manifest\n")
 	if result.ExitCode != 0 {
 		t.Fatalf("ExitCode = %d, stderr = %q", result.ExitCode, result.Stderr)
@@ -145,9 +145,9 @@ func TestCurlPreservesPlatformRelativeURL(t *testing.T) {
 	}
 }
 
-func TestCurlSupportsHelpWithoutNetworkClient(t *testing.T) {
+func TestCurlSupportsHelp(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{NetworkClient: &curlStubClient{}})
+	session := newCurlSession(t, &curlStubClient{})
 
 	result := mustExecSession(t, session, "curl --help\n")
 	if result.ExitCode != 0 {
@@ -161,7 +161,7 @@ func TestCurlSupportsHelpWithoutNetworkClient(t *testing.T) {
 func TestCurlSupportsLegacyAttachedShortValues(t *testing.T) {
 	t.Parallel()
 	client := &curlStubClient{}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session,
 		"curl -s -XPOST -dbody -uuser:pass -Aagent/1.0 -ehttps://ref.example -ba=1 https://api.example.com/post\n",
@@ -195,7 +195,7 @@ func TestCurlSupportsLegacyAttachedShortValues(t *testing.T) {
 func TestCurlSupportsURLEncodedDataAndForgivingHeaders(t *testing.T) {
 	t.Parallel()
 	client := &curlStubClient{}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session,
 		`curl -s -H "NoColonHeader" -H "X-Empty:" -H "X-Time: 12:30:45" --data-urlencode "message=hello world" -m 0.5 https://api.example.com/post`+"\n",
@@ -232,7 +232,7 @@ func TestCurlSupportsURLEncodedDataAndForgivingHeaders(t *testing.T) {
 func TestCurlSupportsMultipartAndUploadFile(t *testing.T) {
 	t.Parallel()
 	client := &curlStubClient{}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 	writeSessionFile(t, session, "/tmp/upload.bin", []byte("file\x00data"))
 
 	formResult := mustExecSession(t, session,
@@ -301,7 +301,7 @@ func TestCurlVerboseAndHeadOutputMatchUpstreamShape(t *testing.T) {
 			}, nil
 		},
 	}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	verbose := mustExecSession(t, session,
 		"curl -v -H 'Accept: application/json' https://api.example.com/test\n",
@@ -403,7 +403,7 @@ func TestCurlUsesUpstreamExitCodes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			rt := newRuntime(t, &Config{NetworkClient: tt.client})
+			rt := newCurlRuntime(t, tt.client)
 			result, err := rt.Run(context.Background(), &ExecutionRequest{Script: tt.script})
 			if err != nil {
 				t.Fatalf("Run() error = %v", err)

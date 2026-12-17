@@ -11,7 +11,6 @@ import (
 	"time"
 
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 )
 
 func TestTouchCreatesFilesAndPreservesExistingContent(t *testing.T) {
@@ -425,70 +424,9 @@ func TestRmdirIgnoreFailOnNonEmptyKeepsPermissionFailures(t *testing.T) {
 	}
 }
 
-func TestRmdirReportsSymlinkSlashErrorsWithDefaultPolicy(t *testing.T) {
-	t.Parallel()
-	session := newSession(t, &Config{})
-
-	setup := mustExecSession(t, session, "mkdir dir\nmkdir dir/dir2\necho hi > file\nln -s dir sl\nln -s missing dl\nln -s file fl\n")
-	if setup.ExitCode != 0 {
-		t.Fatalf("setup ExitCode = %d, want 0; stderr=%q", setup.ExitCode, setup.Stderr)
-	}
-
-	fileLink := mustExecSession(t, session, "rmdir fl/\n")
-	if fileLink.ExitCode == 0 {
-		t.Fatalf("ExitCode = %d, want non-zero", fileLink.ExitCode)
-	}
-	if got, want := fileLink.Stderr, "rmdir: failed to remove 'fl/': Not a directory\n"; got != want {
-		t.Fatalf("Stderr = %q, want %q", got, want)
-	}
-
-	dirLink := mustExecSession(t, session, "rmdir sl/\n")
-	if dirLink.ExitCode == 0 {
-		t.Fatalf("ExitCode = %d, want non-zero", dirLink.ExitCode)
-	}
-	if got, want := dirLink.Stderr, "rmdir: failed to remove 'sl/': Symbolic link not followed\n"; got != want {
-		t.Fatalf("Stderr = %q, want %q", got, want)
-	}
-
-	danglingLink := mustExecSession(t, session, "rmdir dl/\n")
-	if danglingLink.ExitCode == 0 {
-		t.Fatalf("ExitCode = %d, want non-zero", danglingLink.ExitCode)
-	}
-	if got, want := danglingLink.Stderr, "rmdir: failed to remove 'dl/': Symbolic link not followed\n"; got != want {
-		t.Fatalf("Stderr = %q, want %q", got, want)
-	}
-}
-
-func TestRmdirParentsKeepRelativeSymlinkDiagnosticsWithDefaultPolicy(t *testing.T) {
-	t.Parallel()
-	session := newSession(t, &Config{})
-
-	setup := mustExecSession(t, session, "mkdir -p dir/dir2\nln -s dir sl\n")
-	if setup.ExitCode != 0 {
-		t.Fatalf("setup ExitCode = %d, want 0; stderr=%q", setup.ExitCode, setup.Stderr)
-	}
-
-	result := mustExecSession(t, session, "rmdir -p sl/dir2\n")
-	if result.ExitCode == 0 {
-		t.Fatalf("ExitCode = %d, want non-zero", result.ExitCode)
-	}
-	if got, want := result.Stderr, "rmdir: failed to remove 'sl': Not a directory\n"; got != want {
-		t.Fatalf("Stderr = %q, want %q", got, want)
-	}
-	if _, err := session.FileSystem().Stat(context.Background(), "/home/agent/dir/dir2"); err != nil {
-		t.Fatalf("Stat(dir/dir2) error = %v, want present", err)
-	}
-}
-
 func TestRmdirReportsSymlinkSlashErrors(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	setup := mustExecSession(t, session, "mkdir dir\nmkdir dir/dir2\necho hi > file\nln -s dir sl\nln -s missing dl\nln -s file fl\n")
 	if setup.ExitCode != 0 {
@@ -522,13 +460,7 @@ func TestRmdirReportsSymlinkSlashErrors(t *testing.T) {
 
 func TestRmdirParentsKeepRelativeSymlinkDiagnostics(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	setup := mustExecSession(t, session, "mkdir -p dir/dir2\nln -s dir sl\n")
 	if setup.ExitCode != 0 {
@@ -549,13 +481,7 @@ func TestRmdirParentsKeepRelativeSymlinkDiagnostics(t *testing.T) {
 
 func TestRmdirParentsKeepRelativeSymlinkDiagnosticsWithEmptyPath(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	setup := mustExecSession(t, session, "mkdir -p dir/dir2\nln -s dir sl\n")
 	if setup.ExitCode != 0 {
@@ -576,13 +502,7 @@ func TestRmdirParentsKeepRelativeSymlinkDiagnosticsWithEmptyPath(t *testing.T) {
 
 func TestLNCreatesSymlinkAndReadlinkPrintsTarget(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo data > /home/agent/file.txt\nln -s file.txt /home/agent/link.txt\nreadlink /home/agent/link.txt\nreadlink -f /home/agent/link.txt\n",
 	})
@@ -599,13 +519,7 @@ func TestLNCreatesSymlinkAndReadlinkPrintsTarget(t *testing.T) {
 
 func TestReadlinkCanonicalizeModes(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	script := strings.Join([]string{
 		"mkdir dir",
@@ -645,13 +559,7 @@ func TestReadlinkZeroAndNoNewlineWithMultipleArgs(t *testing.T) {
 
 func TestReadlinkPosixAndVerboseErrors(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	quiet := mustExecSession(t, session, "echo hi > file\nreadlink file\n")
 	if quiet.ExitCode != 1 {
@@ -680,13 +588,7 @@ func TestReadlinkPosixAndVerboseErrors(t *testing.T) {
 
 func TestRealpathModesAndFormatting(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	script := strings.Join([]string{
 		"echo hi > file",
@@ -725,13 +627,7 @@ func TestRealpathModesAndFormatting(t *testing.T) {
 
 func TestRealpathCanonicalizeAndRelativeOptions(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	script := strings.Join([]string{
 		"mkdir -p root/sub existing_dir",
@@ -779,13 +675,7 @@ func TestRealpathCanonicalizeAndRelativeOptions(t *testing.T) {
 
 func TestRealpathErrorsContinueAndQuiet(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	setup := mustExecSession(t, session, strings.Join([]string{
 		"mkdir -p dir1 dir2",
@@ -824,13 +714,7 @@ func TestRealpathErrorsContinueAndQuiet(t *testing.T) {
 
 func TestRealpathTrailingSlashAndRelativeDirectoryChecks(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	setup := mustExecSession(t, session, strings.Join([]string{
 		"mkdir -p dir dir1",
@@ -1206,13 +1090,7 @@ func mktempRuntimePath(name string) string {
 
 func TestReadlinkExistingFailsForRemovedWorkingDirectory(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	result := mustExecSession(t, session, "mkdir removed\ncd removed\nrmdir ../removed\nreadlink -e .\n")
 	if result.ExitCode != 1 {
@@ -1317,13 +1195,7 @@ func TestLNNoTargetDirectoryExistingDirectorySlashReportsFileExists(t *testing.T
 
 func TestLNNoDereferenceTreatsTrailingSlashSymlinkDestAsDirectory(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	result := mustExecSession(t, session, strings.Join([]string{
 		"printf 'payload\\n' > /tmp/src.txt",
@@ -1753,13 +1625,7 @@ func TestChmodDanglingSymlinkMatchesGNUDiagnostic(t *testing.T) {
 
 func TestChmodRecursiveDefaultsToTraverseFirstOnCLIArgs(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "mkdir -p /home/agent/a\nln -s missing /home/agent/a/dangle\nchmod 755 -R /home/agent/a/dangle\nprintf 'status=%s\\n' \"$?\"\n",
 	})
@@ -1899,13 +1765,7 @@ func TestChownSupportsReferenceFromAndRecursiveFlags(t *testing.T) {
 
 func TestChownNoDereferenceTargetsTheSymlink(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo data > /home/agent/target.txt\nln -s target.txt /home/agent/link.txt\nchown 61:62 /home/agent/link.txt\nstat -c '%u:%g' /home/agent/target.txt\nstat -c '%u:%g %F' /home/agent/link.txt\nchown -h 71:72 /home/agent/link.txt\nstat -c '%u:%g' /home/agent/target.txt\nstat -c '%u:%g %F' /home/agent/link.txt\n",
 	})
@@ -2012,13 +1872,7 @@ func TestChownDereferenceRejectsDanglingSymlink(t *testing.T) {
 
 func TestChownPreserveRootSkipsUntraversedChildSymlinkAndFormatsRootMessage(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 
 	result := mustExecSession(t, session, "mkdir /home/agent/d\nln -s / /home/agent/d/slink-to-root\ncd /home/agent\nchown -RHh --preserve-root 1000 d\nprintf 'first=%s\\n' \"$?\"\nchown -RLh --preserve-root 1000 d\nprintf 'second=%s\\n' \"$?\"\n")
 	if result.ExitCode != 0 {
@@ -2057,13 +1911,7 @@ func TestChgrpSupportsReferenceFromRecursiveAndTrailingReference(t *testing.T) {
 
 func TestChgrpNoDereferenceTargetsTheSymlink(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "echo data > /home/agent/target.txt\nln -s target.txt /home/agent/link.txt\nchgrp 61 /home/agent/link.txt\nstat -c '%g' /home/agent/target.txt\nstat -c '%g %F' /home/agent/link.txt\nchgrp -h 71 /home/agent/link.txt\nstat -c '%g' /home/agent/target.txt\nstat -c '%g %F' /home/agent/link.txt\n",
 	})
@@ -2286,48 +2134,9 @@ func TestStatPrintfEscapesWarningsAndDirectiveErrorsMatchGNU(t *testing.T) {
 	})
 }
 
-func TestStatDefaultPolicyDeniesSymlinkDereferenceAndTrailingSlash(t *testing.T) {
-	t.Parallel()
-	session := newSession(t, &Config{})
-	if err := session.FileSystem().MkdirAll(context.Background(), "/home/agent/dir", 0o755); err != nil {
-		t.Fatalf("MkdirAll(dir) error = %v", err)
-	}
-	if err := session.FileSystem().Symlink(context.Background(), "dir", "/home/agent/link"); err != nil {
-		t.Fatalf("Symlink(link) error = %v", err)
-	}
-
-	deref := mustExecSession(t, session, "cd /home/agent\nstat -L --format='%F' link\n")
-	if deref.ExitCode == 0 {
-		t.Fatalf("deref ExitCode = %d, want non-zero", deref.ExitCode)
-	}
-	if got := deref.Stdout; got != "" {
-		t.Fatalf("deref Stdout = %q, want empty", got)
-	}
-	if got := deref.Stderr; !strings.Contains(got, "symlink traversal denied") {
-		t.Fatalf("deref Stderr = %q, want symlink traversal denied", got)
-	}
-
-	slashed := mustExecSession(t, session, "cd /home/agent\nstat --format='%F' link/\n")
-	if slashed.ExitCode == 0 {
-		t.Fatalf("slash ExitCode = %d, want non-zero", slashed.ExitCode)
-	}
-	if got := slashed.Stdout; got != "" {
-		t.Fatalf("slash Stdout = %q, want empty", got)
-	}
-	if got := slashed.Stderr; !strings.Contains(got, "symlink traversal denied") {
-		t.Fatalf("slash Stderr = %q, want symlink traversal denied", got)
-	}
-}
-
 func TestStatDereferenceTrailingSlashAndDeviceModifiers(t *testing.T) {
 	t.Parallel()
-	session := newSession(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	session := newSession(t, &Config{})
 	writeSessionFile(t, session, "/home/agent/file.txt", []byte("hello"))
 	if err := session.FileSystem().MkdirAll(context.Background(), "/home/agent/dir", 0o755); err != nil {
 		t.Fatalf("MkdirAll(dir) error = %v", err)

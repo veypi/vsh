@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
@@ -18,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/veypi/vsh/policy"
 	"golang.org/x/crypto/blake2b"
 	"golang.org/x/crypto/sha3"
 )
@@ -481,7 +481,7 @@ func (c *Cksum) runDigestMode(ctx context.Context, inv *Invocation, opts cksumOp
 	for _, name := range opts.files {
 		data, err := c.readDigestInput(ctx, inv, name)
 		if err != nil {
-			if policy.IsDenied(err) {
+			if errors.Is(err, stdfs.ErrPermission) {
 				return err
 			}
 			_, _ = fmt.Fprintf(inv.Stderr, "cksum: %s: %s\n", name, checksumOpenErrorText(err))
@@ -517,7 +517,7 @@ func (c *Cksum) runCheckMode(ctx context.Context, inv *Invocation, opts cksumOpt
 	for _, name := range opts.files {
 		data, displayName, err := c.readChecksumList(ctx, inv, name)
 		if err != nil {
-			if policy.IsDenied(err) {
+			if errors.Is(err, stdfs.ErrPermission) {
 				return err
 			}
 			_, _ = fmt.Fprintf(inv.Stderr, "cksum: %s: %s\n", displayName, checksumOpenErrorText(err))
@@ -525,7 +525,7 @@ func (c *Cksum) runCheckMode(ctx context.Context, inv *Invocation, opts cksumOpt
 			continue
 		}
 		if err := c.verifyChecksumList(ctx, inv, opts, verbosity, displayName, data); err != nil {
-			if policy.IsDenied(err) {
+			if errors.Is(err, stdfs.ErrPermission) {
 				return err
 			}
 			failed = true
@@ -878,7 +878,7 @@ func (c *Cksum) processChecksumLine(ctx context.Context, inv *Invocation, opts c
 	}
 	data, err := c.readVerifyTarget(ctx, inv, name)
 	if err != nil {
-		if policy.IsDenied(err) {
+		if errors.Is(err, stdfs.ErrPermission) {
 			return cksumLineFailedOpen
 		}
 		if !opts.ignoreMissing || !errorsIsNotExist(err) {

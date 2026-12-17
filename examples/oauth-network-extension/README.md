@@ -27,7 +27,7 @@ GOWORK=off go run ./oauth-network-extension
 
 ## What It Demonstrates
 
-- `vsh.WithNetworkClient(...)` as the escape hatch for host-controlled HTTP behavior
+- `vsh.NewCurl(client)` as the escape hatch for host-controlled HTTP behavior
 - a readable shell script that performs the exact `curl` calls under test
 - mapping a sandbox-visible URL like `https://crm.example.test/v1/profile` onto a real transport destination
 - injecting OAuth bearer credentials from a host-side secret store

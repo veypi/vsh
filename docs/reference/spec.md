@@ -1,14 +1,15 @@
 # vsh
 
-Status: 现行架构契约，2026-10-27 修订；后续工作见 [TODO](../development/todo.md)。
+Status: 现行架构契约，2026-12-17 修订（vsh 去沙箱化：删除 policy 包，授权全部交给注入的能力）；后续工作见 [TODO](../development/todo.md)。
 平台支持：darwin / linux / windows（支持面与其余平台的处理见 README 「平台支持」）。
 
-> vsh 是虚拟 shell：负责脚本语义、命令解析执行、统一命令准入和自身虚拟资源。
-> 它不提供 OS/原生进程沙箱。外部程序能力只能由调用方显式注入，默认关闭；未知名字永不直接交给宿主 OS。
+> vsh 是虚拟 shell：负责脚本语义、命令解析执行和自身执行预算。
+> 它不做文件、命令或网络授权，也不提供 OS/原生进程沙箱：授权由调用方注入的文件系统、网络客户端和命令实现承担。
+> 外部程序能力只能由调用方显式注入，默认关闭；未知名字永不直接交给宿主 OS。
 
 ## 1. Purpose
 
-`vsh` is a deterministic, policy-controlled, virtual-shell, bash-like runtime for AI agents.
+`vsh` is a deterministic virtual-shell, bash-like runtime for AI agents.
 
 It preserves the product idea behind Vercel's `just-bash` while making different implementation choices:
 
@@ -16,7 +17,7 @@ It preserves the product idea behind Vercel's `just-bash` while making different
 - filesystem access is virtualized by default
 - commands are implemented in Go and resolved through an explicit registry
 - unknown commands never fall through to the host OS
-- sandbox policy is part of the core runtime, not an optional mode
+- authorization is not part of the runtime: it lives in the injected filesystem, network client and command implementations
 
 The target is not "Bash in Go". The target is a practical shell-shaped runtime for agentic coding and data workflows that must be deterministic, inspectable, and safe by default.
 
@@ -26,7 +27,7 @@ The target is not "Bash in Go". The target is a practical shell-shaped runtime f
 
 - it accepts shell-like scripts and command snippets
 - it evaluates a pragmatic subset of shell semantics
-- it runs inside the configured virtual FS/policy boundary; external-program capability, when explicitly injected, is just another command implementation behind the same command-admission contract
+- it runs inside the configured virtual FS; external-program capability, when explicitly injected, is just another command implementation behind the same command contract
 - it can expose structured traces and lifecycle logs for agent debugging and orchestration when the embedder opts in
 - it uses a virtual filesystem unless a caller explicitly installs another virtualized backend
 - it never delegates unresolved names to the host
@@ -41,14 +42,14 @@ The runtime is optimized for LLM and agent workloads:
 - data reshaping pipelines
 - persistent multi-step agent sessions
 - deterministic replay in tests
-- policy-aware execution in long-running agent systems
+- budget-bounded execution in long-running agent systems
 
 ## 3. Goals
 
 1. Port the `just-bash` concept to a Go-native runtime named `vsh`.
 2. Keep shell semantics, control flow, and interpreter behavior inside the project-owned shell core while exposing only the small public packages we intentionally support.
 3. Keep all execution inside explicit virtual-shell capabilities, with no implicit host fallback.
-4. Resolve every invocation to one command instance and apply `exec_policy` uniformly before running its implementation.
+4. Resolve every invocation to one command instance and run it through one command interface; unregistered names fail with `127` and vsh never admits or denies a command on its own.
 5. Default to an in-memory or otherwise virtualized filesystem.
 6. Expose deterministic observability hooks and execution results suitable for agent frameworks.
 7. Keep the implementation small, explicit, and easy to reason about.
@@ -123,7 +124,7 @@ The runtime owns:
 - filesystem abstraction
 - host platform identity, process metadata, and pipe semantics
 - command registry
-- policy enforcement
+- execution budgets (`limits`)
 - output limiting
 - ANSI escape-sequence stripping for non-interactive output (opt out with `PreserveANSI`)
 - tracing
@@ -145,7 +146,7 @@ The runtime is composed of five layers:
 2. project-owned shell core and internal interpreter orchestration
 3. sandboxed project-owned filesystem abstraction
 4. Go command registry
-5. policy and trace layers
+5. limits and trace layers
 
 Execution flow:
 
@@ -154,7 +155,7 @@ Execution flow:
    - session-owned virtual filesystem
    - configured host adapter for platform identity, process metadata, and pipes
    - command registry
-   - policy
+   - limits
    - optional read-only `shell/analysis` observer
    - optional trace recorder and logging callbacks
    - bounded stdout/stderr capture
@@ -209,7 +210,7 @@ That frontend is also exposed as a public `cli` package so shipped binaries can 
 
 - `Runtime` is a factory for configured sessions
 - `Runtime.Run` is a one-shot convenience that creates a fresh session and discards it after execution
-- `Session` owns the filesystem instance, command registry, policy, base environment, and default working directory
+- `Session` owns the filesystem instance, command registry, limits, base environment, and default working directory
 - `Session` also owns a runtime-managed virtual wall clock used for user-visible timekeeping inside the sandbox
 - each `Exec` call creates a fresh `interp.Runner`
 - shell-local variables, shell functions, and option state are per-execution by default
@@ -217,7 +218,7 @@ That frontend is also exposed as a public `cli` package so shipped binaries can 
 - filesystem state persists across executions within the same session
 - the virtual wall clock persists across executions within the same session and is observable by time-based builtins such as `date`, `touch`, `uptime`, `who`, `ls`, and shell `printf %(... )T`
 - `date --set` and the legacy `date MMDDhhmm[[CC]YY][.ss]` form mutate only that session-local virtual wall clock; they never modify the host clock
-- integrations may inspect the session's effective policy limits when they need to align frontend staging or preflight behavior with runtime-enforced caps such as `MaxFileBytes`
+- integrations may inspect the session's effective limits when they need to align frontend staging or preflight behavior with runtime-enforced caps such as `MaxFileBytes`
 
 This matches the agent workflow we care about: a sequence of shell calls operating on a shared sandboxed workspace, without requiring shell-local state to leak between calls unless we explicitly add that feature later.
 
@@ -302,10 +303,10 @@ shell/syntax/          public shell parser/AST surface plus typedjson
 *.go (root package)   public Runtime/Session embedding API and execution orchestration
 internal/shell/        project-owned shell core and internal interpreter integration
 fs/                   project-owned filesystem interfaces and virtual backends
-network/              sandboxed HTTP client, allowlist matching, redirect checks
+network/              virtual HTTP client implementation (allowlists, redirect checks)
 commands/             command registry, invocation context, core Go commands
 contrib/<name>/       separate Go modules for optional commands
-policy/               sandbox policy types and enforcement decisions
+limits/               execution-resource budgets (no authorization)
 trace/                structured event model and recorder implementations
 examples/             separate Go module for SDK demos and integration examples
 internal/conformance/ vendored shell/curl conformance corpus and harness
@@ -324,10 +325,10 @@ Package responsibilities:
 - root package (`api.go`, `runtime.go`, `session.go`, ...): public embedding API plus runtime/session creation, run configuration, result collection, output capture
 - `internal/shell/`: concrete shell core entrypoints plus the internal interpreter integration; no product policy lives here
 - `fs/`: POSIX-like path normalization, memory filesystem, host-backed lower layers, overlay, and snapshot backends
-- `network/`: runtime-owned HTTP sandbox with origin- and path-boundary-aware allowlists, method controls, redirect revalidation, and response-size limits
+- `network/`: virtual HTTP client implementation with origin- and path-boundary-aware allowlists, method controls, redirect revalidation, and response-size limits; callers build a `network.Client` and register `vsh.NewCurl(client)` when they want `curl`
 - `commands/`: registry and Go-native command implementations such as `clear`, `compadjust`, `complete`, `compgen`, `compopt`, `echo`, `egrep`, `fgrep`, `grep`, `history`, `ls`, `mkfifo`, `pwd`, `rg`, `strings`, and `xan`
 - `contrib/`: opt-in command modules that stay outside the root module dependency graph so heavyweight helpers do not inflate the core runtime. The repository may also expose umbrella contrib helpers such as `contrib/extras` to register the stable official contrib command set without changing the default runtime surface, and may ship official opt-in binaries such as `contrib/extras/cmd/vsh-extras` from the corresponding contrib module. Current command examples include `awk`, `html-to-markdown`, `jq`, `nodejs`, `sqlite3`, and `yq`. Each contrib module carries its own version and tag (`contrib/<name>/vX.Y.Z`); the root module never imports them.
-- `policy/`: allowlists, root restrictions, size limits, network stance, and decision helpers
+- `limits/`: per-execution budgets (command count, glob operations, loop iterations, substitution depth, stdout/stderr bytes, file materialization bytes) and `Merge`; no authorization and no filesystem or host dependency
 - `trace/`: event schema, recorder interfaces, and in-memory buffering
 - `examples/`: runnable demos that can depend on external SDKs without affecting the root module build list. Example-specific helpers stay scoped to that example module rather than silently becoming supported runtime surface.
 
@@ -347,7 +348,7 @@ Optional language runtimes in `contrib/` must preserve the same sandbox contract
 
 The former `contrib/python` module — which registered `python`/`python3` through `gomonty` and a bundled native Monty runtime — was removed in 0.2.0: `vsh` no longer depends on any upstream `github.com/ewhauser/*` module. Embedders that need Python inside the sandbox should wire an official runtime through the embedding surface instead of relying on a bundled interpreter.
 
-The opt-in `contrib/awk` module must preserve the same sandbox boundary while matching GNU awk behavior inside that boundary. Its GNU-style source loading (`-f`, `-e`, `-E`, `-i`), `getline`/redirection file access, and `system()` plus pipe operators must all route through runtime-owned capabilities: file reads and writes through `Invocation.FS`, and shell execution through nested `Invocation.Exec` requests using `sh` semantics in the same session, cwd, environment, and policy context. The contrib awk adapter and its vendored interpreter fork may expose hook points for sandbox-owned file writers and shell runners, but they must not bypass the runtime by calling host `os.OpenFile`, `exec.Command`, or equivalent host-global process APIs directly for awk program I/O or command execution.
+The opt-in `contrib/awk` module must preserve the same sandbox boundary while matching GNU awk behavior inside that boundary. Its GNU-style source loading (`-f`, `-e`, `-E`, `-i`), `getline`/redirection file access, and `system()` plus pipe operators must all route through runtime-owned capabilities: file reads and writes through `Invocation.FS`, and shell execution through nested `Invocation.Exec` requests using `sh` semantics in the same session, cwd and environment. The contrib awk adapter and its vendored interpreter fork may expose hook points for sandbox-owned file writers and shell runners, but they must not bypass the runtime by calling host `os.OpenFile`, `exec.Command`, or equivalent host-global process APIs directly for awk program I/O or command execution.
 
 ## 8. Core Interfaces
 
@@ -363,11 +364,9 @@ type Option func(*Config) error
 type Config struct {
     FileSystem       FileSystemConfig
     Registry         commands.CommandRegistry
-    Policy           Policy
+    Limits           Limits
     BaseEnv          map[string]string
     Host             host.Adapter
-    Network          *network.Config
-    NetworkClient    network.Client
     Tracing          TraceConfig
     Logger           LogCallback
     AnalysisObserver analysis.Observer
@@ -489,6 +488,7 @@ func (*ResultAttrs) Set(key, value string)
 func (*ResultAttrs) Snapshot() map[string]string
 
 type Invocation struct {
+    Argv0                 *string
     Args                  []string
     Env                   map[string]string
     Cwd                   string
@@ -496,34 +496,30 @@ type Invocation struct {
     Stdout                io.Writer
     Stderr                io.Writer
     FS                    *CommandFS
-    Fetch                 FetchFunc
     Exec                  func(context.Context, *ExecutionRequest) (*ExecutionResult, error)
     Interact              func(context.Context, *InteractiveRequest) (*InteractiveResult, error)
     Limits                Limits
+    LookupCommand         LookupCommandFunc
     GetRegisteredCommands func() []string
     WalkPolicy            *WalkPolicy
 }
 
 func (*Invocation) SetResultAttr(key, value string) error
 
-// WalkPolicy 是嵌入方对递归走查（rg / grep -r / find / du / chmod -R …）的策略。
+// WalkPolicy 是嵌入方对递归走查（rg / grep -r / find / du / chmod -R …）的并发闸。
+// 走查能读到什么由注入的文件系统决定，WalkPolicy 不做路径授权。
 type WalkPolicy struct {
-    Gate        func(ctx context.Context) (release func(), err error)
-    DeniedRoots []string
+    Gate func(ctx context.Context) (release func(), err error)
 }
 
-func (*WalkPolicy) Denies(root string) bool
-
 type CommandFS struct {
-    // runtime-owned, policy-aware filesystem facade for commands
+    // runtime-owned filesystem facade for commands (path resolution + tracing, no authorization)
 }
 
 func ReadAll(ctx context.Context, inv *Invocation, reader io.Reader) ([]byte, error)
 func ReadAllStdin(ctx context.Context, inv *Invocation) ([]byte, error)
 func (*CommandFS) Mkfifo(ctx context.Context, name string, perm fs.FileMode) error
 func (*CommandFS) ReadFile(ctx context.Context, name string) ([]byte, error)
-
-type FetchFunc func(context.Context, *network.Request) (*network.Response, error)
 
 type LazyCommandLoader func() (Command, error)
 
@@ -532,21 +528,6 @@ type CommandRegistry interface {
     RegisterLazy(name string, loader LazyCommandLoader) error
     Lookup(name string) (Command, bool)
     Names() []string
-}
-
-type ExecRequest struct {
-    Name    string
-    Path    string
-    Source  string
-    Argv    []string
-    WorkDir string
-}
-
-type Policy interface {
-    AllowExec(ctx context.Context, req ExecRequest) error
-    AllowPath(ctx context.Context, action FileAction, path string) error
-    Limits() Limits
-    SymlinkMode() SymlinkMode
 }
 
 type Event struct {
@@ -558,7 +539,6 @@ type Event struct {
     Redacted    bool
     Command     *CommandEvent
     File        *FileEvent
-    Policy      *PolicyEvent
     Message     string
     Error       string
 }
@@ -583,18 +563,9 @@ type FileEvent struct {
     ToPath   string
 }
 
-type PolicyEvent struct {
-    Subject          string
-    Reason           string
-    Action           string
-    Path             string
-    Command          string
-    ExitCode         int
-    ResolutionSource string
-}
 ```
 
-The command-facing `Invocation` is capability-only. Custom commands get sandboxed filesystem and fetch helpers plus nested execution and limits metadata, but they do not receive the raw policy object, raw trace recorder, raw network client, or raw host tty handles. Policy checks and file-access tracing happen behind `Invocation.FS`, `Invocation.Fetch` is nil unless network access is configured, and interactive terminal reopening is mediated by the runtime-owned `/dev/tty` device inside the sandbox namespace.
+The command-facing `Invocation` is capability-only. Custom commands get the filesystem facade plus nested execution and limits metadata, but they do not receive a policy object, the raw trace recorder, a raw network client, or raw host tty handles. `Invocation.FS` resolves paths against the invocation cwd, forwards every operation to the injected filesystem and records file-access tracing; it performs no authorization of its own, and a denial from the injected filesystem surfaces as an ordinary FS error. There is no `Invocation.Fetch`: `curl` exists only when the caller registers `vsh.NewCurl(client)`, and that client is the single authority for what `curl` may reach. Interactive terminal reopening is mediated by the runtime-owned `/dev/tty` device inside the sandbox namespace.
 
 The command-facing `Invocation` also exposes runtime-owned wall-clock helpers. `Invocation.Now()` returns the current session clock and `Invocation.SetTime(time.Time)` updates it when the runtime supports mutation. The default runtime wires these helpers to the session-local virtual wall clock described above, so time-sensitive builtins stay deterministic and sandbox-scoped without exposing host clock mutation.
 
@@ -605,7 +576,7 @@ Registry semantics are override-friendly: later registrations replace earlier on
 Key design decisions:
 
 - `Runtime` is a concrete type. Callers should not need to mock it.
-- `New` should accept composable runtime options, with helpers such as `WithRegistry`, `WithFileSystem`, `WithWorkspace`, `WithNetwork`, `WithHTTPAccess`, and `WithConfig` for callers that prefer either direct options or an existing `Config` value.
+- `New` should accept composable runtime options, with helpers such as `WithRegistry`, `WithFileSystem`, `WithWorkspace`, `WithWorkingDir`, `WithLimits`, `WithWalkPolicy`, `WithBaseEnv`, `WithFileCommandResolver`, `WithHost`, `WithTracing`, `WithLogger`, `WithAnalysisObserver`, `WithPreserveANSI`, and `WithConfig` for callers that prefer either direct options or an existing `Config` value.
 - `Session` is the primary unit of agent interaction.
 - `FileSystem` is narrow and POSIX-shaped.
 - filesystem state persists at the session level; shell-local state does not persist across executions by default
@@ -614,13 +585,13 @@ Key design decisions:
 - `ShellExited` reports that the execution invoked shell termination, such as the `exit` builtin; interactive front-ends should stop when it is true
 - command implementations receive project context through `Invocation`, not through globals
 - commands that need sub-execution should use the injected `Invocation.Exec` callback rather than reaching around the runtime
-- `Invocation.Exec` inherits the current command environment and virtual working directory by default while staying inside the same session and policy boundary
+- `Invocation.Exec` inherits the current command environment and virtual working directory by default while staying inside the same session
 - `Invocation.Exec` supports two non-interactive modes: `Script` for nested shell execution and `Command` for already-tokenized argv execution without shell parsing
 - `Script` and `Command` are mutually exclusive; `Args` applies to script mode positional parameters
 - direct filesystem and text-processing commands should prefer `Invocation.FS` over nested shell execution
 - commands that need whole-input reads should use `commands.ReadAll`, `commands.ReadAllStdin`, or `Invocation.FS.ReadFile` so `MaxFileBytes` and diagnostic behavior stay consistent
 - orchestration-style commands such as `xargs`, `find -exec`, and shell-wrapper helpers should use `Invocation.Exec`
-- policy is an explicit interface so embedders can swap simple allowlists for richer policy engines later
+- vsh holds no authorization state: the injected filesystem, network client and command implementations are the only authorities, and vsh neither pre-checks a path nor caches a copy of their decisions
 
 ## 9. Shell Core Integration Plan
 
@@ -672,7 +643,7 @@ Implementation detail for the current runtime:
 Runner stdio is wired to bounded buffers owned by the root `vsh` package. This gives us:
 
 - deterministic capture for agent frameworks
-- policy-controlled output limits
+- budget-controlled output limits
 - no direct dependency on host terminal behavior
 
 ### 9.4 File handlers
@@ -683,7 +654,7 @@ Responsibilities:
 
 - resolve shell-relative paths against virtual `PWD`
 - normalize paths using POSIX semantics
-- enforce policy before touching the backend
+- call the injected backend and propagate its errors unchanged (a denial is an ordinary FS error)
 - emit file access trace events when tracing is enabled
 - call the selected `fs.FileSystem` backend
 
@@ -695,7 +666,7 @@ The runner call handler observes simple commands before dispatch. We use it for:
 - enforcing the per-execution command-count budget before dispatch
 - optionally canonicalizing argv in future features
 
-The call handler does not execute commands. It admits shell builtins, including wrapped builtin invocations, because they do not enter the resolved-command dispatch in §9.6. These are two dispatch seams, not two policy implementations: both call the same `Policy.AllowExec`, and each command invocation is admitted exactly once.
+The call handler does not execute commands. It dispatches shell builtins, including wrapped builtin invocations, because they do not enter the resolved-command dispatch in §9.6. These are two dispatch seams over one command interface; neither performs authorization, and each command invocation is dispatched exactly once.
 
 Implementation detail for the current runtime:
 
@@ -709,23 +680,21 @@ Implementation detail for the current runtime:
 
 ### 9.6 Command resolution and execution
 
-The current command contract has one implementation abstraction and one policy entry point. Builtins use the admission seam in §9.5; registry, lazy, file, shebang and caller-provided commands use the resolved-command seam below. A command's internal implementation does not change the `AllowExec` contract.
+The current command contract has one implementation abstraction. Builtins use the dispatch seam in §9.5; registry, lazy, file, shebang and caller-provided commands use the resolved-command seam below. A command's internal implementation does not change the contract, and there is no vsh-side admission gate.
 
 Flow:
 
 1. receive expanded argv from the shell interpreter
 2. resolve the invocation to one command instance through the configured shell and command resolvers
 3. if no command can be resolved, write a shell-style error to stderr and return exit status `127`
-4. evaluate `exec_policy` with the resolved command identity and invocation context
-5. if denied, return the command-admission error without invoking the implementation or producing its side effects
-6. if allowed, invoke the command through the shared command interface
-7. convert command errors into shell exit status errors and emit start/finish trace events when tracing is enabled
+4. invoke the command through the shared command interface
+5. convert command errors into shell exit status errors and emit start/finish trace events when tracing is enabled
 
-This contract applies identically to shell builtins exposed as commands, registry commands, lazy commands and caller-provided external-program command implementations. There is no separate native-command admission path.
+This contract applies identically to shell builtins exposed as commands, registry commands, lazy commands and caller-provided external-program command implementations. There is no separate native-command path: whether an external program may run, and under which rules, is decided by the command implementation the caller registered.
 
 User-visible command lookup:
 
-- Interpreter semantics choose alias/function/builtin; stateful builtins exist only in the interpreter. Every resolved command implementation still passes through the same `exec_policy` gate.
+- Interpreter semantics choose alias/function/builtin; stateful builtins exist only in the interpreter. Every resolved command implementation runs through the same command interface.
 - External bare names check Registry first, then caller-enabled real PATH resolvers. An explicit path first checks the identical Registry key, then caller-enabled file resolvers. None of these resolvers silently executes a host file.
 - Windows command operands normalize to the Unix-shaped FS namespace; PATH remains a colon-separated list of normalized directories, while PATHEXT controls suffix search.
 - One resolver surface serves execution, type, command -v, which, hash and nested calls. Registry hits do not need PATH, never enter the file hash and never fall through after rejection or failure.
@@ -733,7 +702,7 @@ User-visible command lookup:
 - Real file hashes store resolved absolute paths; PATH assignment/unset and hash -r invalidate them. Relative PATH candidates are resolved against cwd before storage.
 - Executable text uses the supported shell shebang or default shell; non-shell explicit interpreters must resolve as real files. env shebangs preserve their options and use normal nested command resolution. Bats execution still reports unsupported.
 - External-program capability is supplied only by an explicit caller-provided command implementation or resolver. The resolved absolute path remains authoritative inside that implementation; vsh neither performs a second host lookup nor provides process isolation. No such capability is installed by default.
-- Invocation.Exec accepts tokenized Command plus separate SearchEnv and Env. Argv0 changes presentation only, including the empty string; resolution and `exec_policy` still use Command[0]/resolved identity. `env`, `xargs`, `find -exec` and `timeout` share this entry point and re-enter the same admission path.
+- Invocation.Exec accepts tokenized Command plus separate SearchEnv and Env. Argv0 changes presentation only, including the empty string; resolution still uses Command[0]/resolved identity. `env`, `xargs`, `find -exec` and `timeout` share this entry point and re-enter the same dispatch path.
 - VSH_COMPAT_ROOT and VSH_COMPAT_PHYSICAL_PWD no longer remap runtime paths or override filesystem facts.
 
 `Config.FileCommands` and `WithFileCommandResolver` install the optional file-command resolver. It constructs a regular `commands.Command` from `FileCommandRequest{Path, InvokedName}`; returning nil means no implementation is available. Resolver errors and missing implementations fail explicitly, and command failures never trigger another resolution path.
@@ -760,23 +729,23 @@ Important properties:
 - the default backend is in-memory
 - the default backend exposes a Unix-like virtual layout rooted at `/`
 - the runtime may reserve a small synthetic namespace such as `/dev/null`, `/dev/urandom`, and `/dev/zero` above any backend so shell-visible device behavior stays consistent across in-memory and host-backed filesystems
-- host-backed filesystems must still satisfy policy checks and must never imply host command execution
+- host-backed filesystems carry their own authorization (the injected filesystem is the single authority) and must never imply host command execution
 - a read-write host-backed filesystem may be enabled explicitly for external test harnesses or advanced embedding, but it is not the default runtime backend
 - host-backed filesystem mutations that create entries, including named pipes, must perform the final host operation relative to a resolved sandbox-confined directory handle rather than reusing a post-check absolute host path
 - shell redirects and command file access share the same filesystem view
-- symlink support is optional and must default to the safer behavior when policy is ambiguous
-- for backends without symlink creation/traversal support, `Lstat` behaves like `Stat`, `Readlink` fails for non-symlinks, and `Realpath` resolves only existing virtual paths
+- symlink semantics are decided by the injected filesystem; vsh does not pre-resolve, follow or re-check paths
+- for backends without symlink creation/traversal support, `Lstat` behaves like `Stat`, `Readlink` fails for non-symlinks, and `Realpath` resolves only existing virtual paths; unsupported operations must fail explicitly instead of pretending to succeed
 
 The abstraction should remain narrow, but it must be allowed to grow where agent workflows clearly require it.
 
 Implementation detail for the current runtime:
 
 - `Lstat`, `Readlink`, and `Realpath` are now part of the core interface because path introspection is needed for future agent commands and safer path handling
-- command-facing copy semantics stay in `commands/`, where policy and shell-facing errors already live
+- command-facing copy semantics stay in `commands/`, where shell-facing errors already live
 - `mkfifo` is a shipped registry command, so the filesystem interface exposes named-pipe creation directly and `MemoryFS` can persist FIFO entries alongside regular files and symlinks
 - `fs/` may use private clone helpers internally for backend composition, but that is not the same as moving user-visible `cp` semantics into the filesystem layer
 - the runtime wraps the configured backend with a tiny virtual-device layer; today that layer reserves `/dev`, `/dev/null`, `/dev/urandom`, and `/dev/zero`, while non-reserved `/dev/*` entries still come from the underlying sandbox filesystem when present
-- `MemoryFS` stores symlink entries directly for testing and path-safety enforcement, but the runtime still defaults to `SymlinkDeny`
+- `MemoryFS` stores symlink entries directly for testing; the runtime has no symlink mode of its own
 - `MemoryFS.Stat`, `Open`, `ReadDir`, `Chdir`, and `Realpath` follow symlinks; `Lstat`, `Readlink`, `Remove`, and `Rename` operate on the symlink entry itself
 - `MemoryFS` may also hold lazy regular-file providers that materialize on first content-sensitive access such as `Open`, `Stat`, `Lstat`, or `DirEntry.Info`
 
@@ -807,58 +776,61 @@ Backend boundary for the current implementation:
 - the common host-project workflow should be represented as a high-level runtime helper that mounts a read-only host tree under an in-memory overlay and starts the session in that mounted directory
 - 最早基线的 `@ewhauser/vsh-wasm` 桥接（随机内存模型的 JS 入口）不在本仓；js/wasm 目标只保证库本体可编译。
 
-## 12. Policy Model
+## 12. Capability and Budget Model
 
-Policy is evaluated in-process as part of the virtual shell. It is not an OS/process-sandbox policy.
+vsh has no authorization layer. It is not an OS/process sandbox, and since 2026-12-17 it is not an in-process policy engine either: the `policy` package is gone, `Runtime` holds no policy or network configuration, and vsh neither admits commands nor checks paths.
 
-### 12.1 Unified command admission
+### 12.1 Authorization belongs to injected capabilities
 
-`exec_policy` answers one question for every resolved command: may this command instance run in this invocation context?
+Each capability instance the caller injects is the single authority for its own domain:
 
-- It applies to every command implementation through either the builtin seam in §9.5 or the resolved-command seam in §9.6.
-- `policy.ExecRequest` carries the resolved `Name`, `Path`, `Source`, original `Argv` and `WorkDir`.
-- It does not inspect whether the implementation is a Go builtin, a registry command or an external-program adapter.
-- The static policy has only `AllowedCommands`: it matches `Name` or a non-empty resolved `Path`; an empty list leaves command admission open. There is no separate builtin allowlist.
-- A denial prevents `Command.Run` and all implementation side effects.
-- Nested execution resolves and admits each simple command again.
-- Command admission is separate from implementation-specific resource policies and from command-count/resource budgets.
+- filesystem: the injected `fs.FileSystem` decides every read, write, metadata and traversal question, including symlink semantics; `CommandFS` only resolves paths against the invocation cwd, forwards the call and records tracing
+- network: `curl` exists only when the caller registers `vsh.NewCurl(client)`; that `network.Client` decides what may be reached (allowlists, methods, redirect revalidation, private ranges, response size); vsh holds no URL allowlist and no ambient network access
+- external programs: a caller-provided command implementation decides whether and how a physical program runs; vsh never runs a host program itself and never falls through to one
+- command registry: unregistered names fail with `127`; vsh does not search the host `PATH`
 
-### 12.2 Virtual runtime policies
+Consequences the embedder can rely on:
 
-The remaining policy surface belongs to the virtual shell itself:
+- one access has exactly one authority: vsh does not pre-check a path, resolve it a second time, or keep a cached copy of a decision
+- denials are ordinary errors from the injected capability; vsh does not swallow them and does not downgrade them into silent success
+- changing a rule means changing the injected instance (or the snapshot it reads); nothing in vsh needs to be reconfigured or reloaded
 
-- allowed read roots
-- allowed write roots
-- stdout/stderr byte limits
-- maximum file size
+### 12.2 Execution budgets
+
+What remains inside vsh are shell-implementation resource budgets, defined in the `limits` package and configured with `WithLimits` / `Config.Limits`:
+
 - maximum commands per execution
 - maximum loop iterations
 - maximum command substitution depth
 - maximum glob operations
-- symlink policy
+- stdout/stderr byte limits
+- maximum file size a command may materialize (`MaxFileBytes`; a memory bound, not a storage quota)
 - cancellation and timeout handling
-- network disabled unless a virtual network client is explicitly configured
+- optional walk concurrency gate (`WithWalkPolicy`, `WalkPolicy.Gate`)
 
-Existing default resource limits remain unless separately revised:
+These budgets answer "how much work may one shell execution do", never "may this user touch that target". File size, storage quota, recursive directory authorization and network authorization belong to the injected filesystem, network client or platform, and must not be reintroduced as a second permission semantics through budgets.
 
-- reads and writes allowed inside `/`
+Existing default budgets remain unless separately revised:
+
 - maximum command count defaults to `10000` per execution
 - maximum loop iterations default to `10000` per loop
 - maximum command substitution depth defaults to `50` per execution
 - maximum glob operations default to `100000` per execution
-- symlink traversal denied unless a filesystem backend and policy explicitly allow it
+- stdout and stderr capture default to `1 MiB` each; file materialization defaults to `8 MiB`
 - request-level timeout is opt-in, but when it fires the execution must stop with exit code `124`
 - caller-driven cancellation must stop the execution with exit code `130`
-- no ambient network access; `curl` is absent unless the runtime enables the virtual network client
+- no ambient network access; `curl` is absent unless the caller registers it with a client
 - no external-program capability and no host fallback by default
 
-Network policy for the current runtime is enforced by the dedicated `network/` layer rather than by generic shell evaluation. Commands never receive host `http.Client` access directly; they only receive the runtime-owned virtual `network.Client`. The default virtual HTTP client must not inherit host proxy environment variables, and private-range blocking must be enforced during the actual dial using the same resolver surface used by the preflight URL check. These controls govern only the virtual client and are not a sandbox claim for external processes.
+The `network/` package still provides the virtual HTTP client implementation: it must not inherit host proxy environment variables, and private-range blocking must be enforced during the actual dial using the same resolver surface used by the preflight URL check. Those controls govern only that client; they are not a sandbox claim for external processes, and vsh does not configure them.
 
-Path-policy enforcement rule for the current runtime:
+### 12.3 Capability errors
 
-- the lexical path the user asked for is checked first
-- if the backend resolves that path through a symlink, the resolved target path is checked before backend access
-- in `SymlinkDeny` mode, any attempted traversal through a symlink fails even if both lexical and resolved paths would otherwise be allowed
+Errors returned by an injected capability are propagated to the shell as command failures:
+
+- `fs.ErrPermission` (and equivalents) map to exit status `126`; other capability errors map to `1`
+- the original error text is written to stderr as a diagnostic (`ExitError` plus `StderrDiagnostic`), so a denial is visible instead of being silently dropped
+- vsh does not retry, fall back to another path, or substitute a host resource after a denial
 
 ## 13. Trace Model
 
@@ -871,7 +843,7 @@ When enabled, each execution should emit structured events such as:
 - command resolution source
 - file read/open/stat/readdir
 - file write/create/remove/rename
-- policy denials
+- capability errors returned by the injected filesystem or network client
 - working directory
 - timestamps and durations
 - exit code
@@ -892,7 +864,7 @@ Implementation detail for the current runtime:
 - every event carries `session_id` and `execution_id`
 - redacted events set `redacted=true`
 - command events carry `resolved_name`, `resolved_path`, and `resolution_source`
-- path-policy and command-policy failures emit explicit `policy.denied` events
+- vsh emits no policy events; a denial surfaces as a command failure with an stderr diagnostic, plus the file-access events above when tracing is on
 - file mutations emit `file.mutation` events alongside lower-level file access events when useful
 - the trace schema should grow by additive fields and new event kinds rather than by overloading free-form messages
 
@@ -901,6 +873,6 @@ Implementation detail for the current runtime:
 Errors fall into four categories:
 
 1. parse errors
-2. policy denials
+2. capability errors returned by injected implementations (filesystem denials, network denials, external-program failures)
 3. command-level execution failures
 4. internal runtime errors

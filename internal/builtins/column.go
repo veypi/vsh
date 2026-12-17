@@ -9,8 +9,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf16"
-
-	"github.com/veypi/vsh/policy"
 )
 
 type Column struct{}
@@ -253,7 +251,7 @@ func readColumnContent(ctx context.Context, inv *Invocation, files []string) (st
 		} else {
 			fileData, _, err := readAllFile(ctx, inv, name)
 			if err != nil {
-				if policy.IsDenied(err) {
+				if errors.Is(err, stdfs.ErrPermission) {
 					return "", err
 				}
 				if errors.Is(err, stdfs.ErrNotExist) {

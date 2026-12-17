@@ -8,11 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/veypi/vsh/policy"
 )
 
-func FuzzHostOverlaySymlinkPolicy(f *testing.F) {
+func FuzzHostOverlaySymlinkEscape(f *testing.F) {
 	f.Add([]byte{0, 0, 0})
 	f.Add([]byte{1, 1, 1})
 	f.Add([]byte{2, 2, 0})
@@ -49,17 +47,11 @@ func FuzzHostOverlaySymlinkPolicy(f *testing.F) {
 			t.Fatalf("Symlink() error = %v", err)
 		}
 
-		follow := cursor.Intn(2) == 1
 		command := commands[cursor.Intn(len(commands))]
 
 		rt := newRuntime(t, &Config{
 			FileSystem: HostDirectoryFileSystem(root, HostDirectoryOptions{
 				MountPoint: hostOverlayVirtualRoot,
-			}),
-			Policy: policy.NewStatic(&policy.Config{
-				ReadRoots:   []string{hostOverlayVirtualRoot, "/usr/bin", "/bin"},
-				WriteRoots:  []string{hostOverlayVirtualRoot},
-				SymlinkMode: policy.SymlinkMode(map[bool]string{false: string(policy.SymlinkDeny), true: string(policy.SymlinkFollow)}[follow]),
 			}),
 		})
 
@@ -73,9 +65,12 @@ func FuzzHostOverlaySymlinkPolicy(f *testing.F) {
 		outOfRoot := linkCase == "outside"
 		missingTarget := linkCase == "missing"
 		if strings.HasPrefix(command, "cat ") {
-			if outOfRoot || missingTarget || !follow {
+			if strings.Contains(result.Stdout, "secret") {
+				t.Fatalf("outside content leaked; linkCase=%q stdout=%q", linkCase, result.Stdout)
+			}
+			if outOfRoot || missingTarget {
 				if result.ExitCode == 0 {
-					t.Fatalf("cat unexpectedly succeeded; linkCase=%q follow=%v stdout=%q stderr=%q", linkCase, follow, result.Stdout, result.Stderr)
+					t.Fatalf("cat unexpectedly succeeded; linkCase=%q stdout=%q stderr=%q", linkCase, result.Stdout, result.Stderr)
 				}
 				return
 			}

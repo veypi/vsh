@@ -15,7 +15,6 @@ const (
 	EventCommandExit  Kind = "command.exit"
 	EventFileAccess   Kind = "file.access"
 	EventFileMutation Kind = "file.mutation"
-	EventPolicyDenied Kind = "policy.denied"
 )
 
 type Event struct {
@@ -29,7 +28,6 @@ type Event struct {
 	Redacted bool
 	Command  *CommandEvent
 	File     *FileEvent
-	Policy   *PolicyEvent
 	Message  string
 	Error    string
 }
@@ -52,16 +50,6 @@ type FileEvent struct {
 	Path     string
 	FromPath string
 	ToPath   string
-}
-
-type PolicyEvent struct {
-	Subject          string
-	Reason           string
-	Action           string
-	Path             string
-	Command          string
-	ExitCode         int
-	ResolutionSource string
 }
 
 type Recorder interface {

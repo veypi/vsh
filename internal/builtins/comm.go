@@ -277,9 +277,9 @@ func readCommInput(ctx context.Context, inv *Invocation, name string) (data []by
 }
 
 func commInputFailure(inv *Invocation, name, label string, err error) error {
-	if code, ok := ExitCode(err); ok && code == 126 {
-		return err
-	}
+	// Admission happens before RunParsed; this is always an input I/O failure.
+	// comm cannot compare without both inputs, but it must not report that as
+	// whole-command admission denial merely because the FS used exit 126.
 	return exitf(inv, 1, "comm: %s", commInputError(name, label, err))
 }
 

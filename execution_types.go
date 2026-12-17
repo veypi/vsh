@@ -200,9 +200,5 @@ func cloneTraceEvent(event *trace.Event) trace.Event {
 		file := *event.File
 		out.File = &file
 	}
-	if event.Policy != nil {
-		policy := *event.Policy
-		out.Policy = &policy
-	}
 	return out
 }

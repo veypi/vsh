@@ -4,8 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-
-	"github.com/veypi/vsh/policy"
 )
 
 func TestVirtualCDReportsUnsetOldPWD(t *testing.T) {
@@ -159,13 +157,7 @@ func TestChildShellPwdUsesPhysicalStartupDirWhenPWDUnset(t *testing.T) {
 	for _, shellName := range []string{"sh", "mksh", "zsh"} {
 		t.Run(shellName, func(t *testing.T) {
 			t.Parallel()
-			rt := newRuntime(t, &Config{
-				Policy: policy.NewStatic(&policy.Config{
-					ReadRoots:   []string{"/"},
-					WriteRoots:  []string{"/"},
-					SymlinkMode: policy.SymlinkFollow,
-				}),
-			})
+			rt := newRuntime(t, &Config{})
 
 			result, err := rt.Run(context.Background(), &ExecutionRequest{
 				Script: "" +
@@ -195,13 +187,7 @@ func TestChildShellPwdUsesPhysicalStartupDirWhenPWDUnset(t *testing.T) {
 
 func TestVirtualCDHandlesLogicalAndPhysicalSymlinkModes(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:   []string{"/"},
-			WriteRoots:  []string{"/"},
-			SymlinkMode: policy.SymlinkFollow,
-		}),
-	})
+	rt := newRuntime(t, &Config{})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "" +
@@ -240,7 +226,7 @@ func TestVirtualCDHandlesLogicalAndPhysicalSymlinkModes(t *testing.T) {
 	}
 }
 
-func TestVirtualCDRejectsSymlinkTraversalByDefault(t *testing.T) {
+func TestVirtualCDAllowsSymlinkTraversal(t *testing.T) {
 	t.Parallel()
 	rt := newRuntime(t, &Config{})
 
@@ -249,7 +235,8 @@ func TestVirtualCDRejectsSymlinkTraversalByDefault(t *testing.T) {
 			"mkdir -p /tmp/cd-deny-target\n" +
 			"ln -s /tmp/cd-deny-target /tmp/cd-deny-link\n" +
 			"cd /tmp/cd-deny-link\n" +
-			"echo status=$?\n",
+			"echo status=$?\n" +
+			"pwd\n",
 	})
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
@@ -257,11 +244,11 @@ func TestVirtualCDRejectsSymlinkTraversalByDefault(t *testing.T) {
 	if result.ExitCode != 0 {
 		t.Fatalf("ExitCode = %d, want 0; stdout=%q stderr=%q", result.ExitCode, result.Stdout, result.Stderr)
 	}
-	if got, want := result.Stdout, "status=1\n"; got != want {
+	if got, want := result.Stdout, "status=0\n/tmp/cd-deny-link\n"; got != want {
 		t.Fatalf("Stdout = %q, want %q", got, want)
 	}
-	if !strings.Contains(result.Stderr, "symlink traversal denied") {
-		t.Fatalf("Stderr = %q, want symlink traversal denial", result.Stderr)
+	if got := result.Stderr; got != "" {
+		t.Fatalf("Stderr = %q, want empty", got)
 	}
 }
 

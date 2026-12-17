@@ -34,12 +34,10 @@ func TestCurlAllowsConfiguredOrigin(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt := newRuntime(t, &Config{
-		Network: &NetworkConfig{
-			AllowedURLPrefixes: []string{server.URL},
-			DenyPrivateRanges:  false,
-		},
-	})
+	rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+		AllowedURLPrefixes: []string{server.URL},
+		DenyPrivateRanges:  false,
+	}))
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "curl " + server.URL + "\n",
@@ -57,11 +55,9 @@ func TestCurlAllowsConfiguredOrigin(t *testing.T) {
 
 func TestCurlBlocksDisallowedOrigin(t *testing.T) {
 	t.Parallel()
-	rt := newRuntime(t, &Config{
-		Network: &NetworkConfig{
-			AllowedURLPrefixes: []string{"https://api.example.com"},
-		},
-	})
+	rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+		AllowedURLPrefixes: []string{"https://api.example.com"},
+	}))
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "curl https://other.example.com/data\n",
@@ -84,12 +80,10 @@ func TestCurlBlocksPathPrefixConfusion(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt := newRuntime(t, &Config{
-		Network: &NetworkConfig{
-			AllowedURLPrefixes: []string{server.URL + "/private"},
-			DenyPrivateRanges:  false,
-		},
-	})
+	rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+		AllowedURLPrefixes: []string{server.URL + "/private"},
+		DenyPrivateRanges:  false,
+	}))
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "curl " + server.URL + "/private-token\n",
@@ -112,12 +106,10 @@ func TestCurlBlocksDisallowedMethodByDefault(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt := newRuntime(t, &Config{
-		Network: &NetworkConfig{
-			AllowedURLPrefixes: []string{server.URL},
-			DenyPrivateRanges:  false,
-		},
-	})
+	rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+		AllowedURLPrefixes: []string{server.URL},
+		DenyPrivateRanges:  false,
+	}))
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "curl -X POST -d body " + server.URL + "\n",
@@ -141,13 +133,11 @@ func TestCurlAllowsConfiguredPostMethod(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt := newRuntime(t, &Config{
-		Network: &NetworkConfig{
-			AllowedURLPrefixes: []string{server.URL},
-			AllowedMethods:     []Method{MethodGet, MethodHead, MethodPost},
-			DenyPrivateRanges:  false,
-		},
-	})
+	rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+		AllowedURLPrefixes: []string{server.URL},
+		AllowedMethods:     []Method{MethodGet, MethodHead, MethodPost},
+		DenyPrivateRanges:  false,
+	}))
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "curl -X POST -d body " + server.URL + "\n",
@@ -171,12 +161,10 @@ func TestCurlRevalidatesRedirectTargets(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt := newRuntime(t, &Config{
-		Network: &NetworkConfig{
-			AllowedURLPrefixes: []string{server.URL},
-			DenyPrivateRanges:  false,
-		},
-	})
+	rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+		AllowedURLPrefixes: []string{server.URL},
+		DenyPrivateRanges:  false,
+	}))
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "curl " + server.URL + "\n",
@@ -199,13 +187,11 @@ func TestCurlEnforcesResponseSizeLimit(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt := newRuntime(t, &Config{
-		Network: &NetworkConfig{
-			AllowedURLPrefixes: []string{server.URL},
-			MaxResponseBytes:   8,
-			DenyPrivateRanges:  false,
-		},
-	})
+	rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+		AllowedURLPrefixes: []string{server.URL},
+		MaxResponseBytes:   8,
+		DenyPrivateRanges:  false,
+	}))
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "curl " + server.URL + "\n",
@@ -228,12 +214,10 @@ func TestCurlCanWriteResponseToSandboxFile(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt := newRuntime(t, &Config{
-		Network: &NetworkConfig{
-			AllowedURLPrefixes: []string{server.URL},
-			DenyPrivateRanges:  false,
-		},
-	})
+	rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+		AllowedURLPrefixes: []string{server.URL},
+		DenyPrivateRanges:  false,
+	}))
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "curl -o /tmp/out.txt " + server.URL + "\n cat /tmp/out.txt\n",
@@ -293,13 +277,11 @@ func TestCurlDataAtFileAndStdin(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rt := newRuntime(t, &Config{
-				Network: &NetworkConfig{
-					AllowedURLPrefixes: []string{server.URL},
-					AllowedMethods:     []Method{MethodGet, MethodHead, MethodPost},
-					DenyPrivateRanges:  false,
-				},
-			})
+			rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+				AllowedURLPrefixes: []string{server.URL},
+				AllowedMethods:     []Method{MethodGet, MethodHead, MethodPost},
+				DenyPrivateRanges:  false,
+			}))
 			req := &ExecutionRequest{Script: tc.script}
 			if tc.stdin != "" {
 				req.Stdin = strings.NewReader(tc.stdin)
@@ -325,13 +307,11 @@ func TestCurlDataAtMissingFileFails(t *testing.T) {
 	}))
 	defer server.Close()
 
-	rt := newRuntime(t, &Config{
-		Network: &NetworkConfig{
-			AllowedURLPrefixes: []string{server.URL},
-			AllowedMethods:     []Method{MethodGet, MethodHead, MethodPost},
-			DenyPrivateRanges:  false,
-		},
-	})
+	rt := newCurlRuntime(t, newNetworkClient(t, &NetworkConfig{
+		AllowedURLPrefixes: []string{server.URL},
+		AllowedMethods:     []Method{MethodGet, MethodHead, MethodPost},
+		DenyPrivateRanges:  false,
+	}))
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{
 		Script: "curl -s -d @/tmp/no-such-curl-file " + server.URL + "\n",

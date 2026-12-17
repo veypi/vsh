@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	gbruntime "github.com/veypi/vsh"
+	"github.com/veypi/vsh/commands"
 	gbfs "github.com/veypi/vsh/fs"
+	"github.com/veypi/vsh/network"
 )
 
 type Config = gbruntime.Config
@@ -19,17 +21,17 @@ type Runtime = gbruntime.Runtime
 type Session = gbruntime.Session
 type ExecutionRequest = gbruntime.ExecutionRequest
 type ExecutionResult = gbruntime.ExecutionResult
-type NetworkConfig = gbruntime.NetworkConfig
-type Method = gbruntime.Method
+type NetworkConfig = network.Config
+type Method = network.Method
 
 const (
-	MethodGet     = gbruntime.MethodGet
-	MethodHead    = gbruntime.MethodHead
-	MethodPost    = gbruntime.MethodPost
-	MethodPut     = gbruntime.MethodPut
-	MethodDelete  = gbruntime.MethodDelete
-	MethodPatch   = gbruntime.MethodPatch
-	MethodOptions = gbruntime.MethodOptions
+	MethodGet     = network.MethodGet
+	MethodHead    = network.MethodHead
+	MethodPost    = network.MethodPost
+	MethodPut     = network.MethodPut
+	MethodDelete  = network.MethodDelete
+	MethodPatch   = network.MethodPatch
+	MethodOptions = network.MethodOptions
 )
 
 const (
@@ -87,6 +89,43 @@ func newSession(tb testing.TB, cfg *Config) *Session {
 		tb.Fatalf("Runtime.NewSession() error = %v", err)
 	}
 	return session
+}
+
+// curlRegistry 返回注册了 curl 的默认命令表。vsh 自身不持有任何网络授权——
+// curl 能到达什么完全由注入的客户端决定。
+func curlRegistry(tb testing.TB, client network.Client) *commands.Registry {
+	tb.Helper()
+
+	registry := gbruntime.DefaultRegistry()
+	if err := registry.Register(gbruntime.NewCurl(client)); err != nil {
+		tb.Fatalf("Registry.Register(curl) error = %v", err)
+	}
+	return registry
+}
+
+// newCurlRuntime 返回注入了 curl 的运行时。
+func newCurlRuntime(tb testing.TB, client network.Client) *Runtime {
+	tb.Helper()
+
+	return newRuntime(tb, &Config{Registry: curlRegistry(tb, client)})
+}
+
+// newCurlSession 返回注入了 curl 的会话。
+func newCurlSession(tb testing.TB, client network.Client) *Session {
+	tb.Helper()
+
+	return newSession(tb, &Config{Registry: curlRegistry(tb, client)})
+}
+
+// newNetworkClient 按配置构造一个 HTTP 网络客户端。
+func newNetworkClient(tb testing.TB, cfg *network.Config) network.Client {
+	tb.Helper()
+
+	client, err := network.New(cfg)
+	if err != nil {
+		tb.Fatalf("network.New() error = %v", err)
+	}
+	return client
 }
 
 func containsLine(lines []string, want string) bool {

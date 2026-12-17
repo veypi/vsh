@@ -9,7 +9,7 @@ import (
 	"time"
 
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 )
 
 // Runtime executes bash-like scripts inside the configured sandbox.
@@ -23,7 +23,7 @@ type Runtime struct {
 }
 
 // NewSession creates a new persistent session backed by the runtime's
-// configured filesystem factory and sandbox policy.
+// configured filesystem factory and limits.
 //
 // Each session gets its own filesystem state. Repeated calls create isolated
 // sessions, while repeated calls to [Session.Exec] on the same session share the
@@ -70,50 +70,8 @@ func (r *Runtime) newSession(ctx context.Context) (*Session, error) {
 	}, nil
 }
 
-type limitOverridePolicy struct {
-	base   policy.Policy
-	limits policy.Limits
-}
-
-func (p limitOverridePolicy) AllowExec(ctx context.Context, req policy.ExecRequest) error {
-	return p.base.AllowExec(ctx, req)
-}
-
-func (p limitOverridePolicy) AllowPath(ctx context.Context, action policy.FileAction, target string) error {
-	return p.base.AllowPath(ctx, action, target)
-}
-
-func (p limitOverridePolicy) Limits() policy.Limits {
-	return p.limits
-}
-
-func (p limitOverridePolicy) SymlinkMode() policy.SymlinkMode {
-	return p.base.SymlinkMode()
-}
-
-func mergeLimits(base, overrides policy.Limits) policy.Limits {
-	if overrides.MaxCommandCount != 0 {
-		base.MaxCommandCount = overrides.MaxCommandCount
-	}
-	if overrides.MaxGlobOperations != 0 {
-		base.MaxGlobOperations = overrides.MaxGlobOperations
-	}
-	if overrides.MaxLoopIterations != 0 {
-		base.MaxLoopIterations = overrides.MaxLoopIterations
-	}
-	if overrides.MaxSubstitutionDepth != 0 {
-		base.MaxSubstitutionDepth = overrides.MaxSubstitutionDepth
-	}
-	if overrides.MaxStdoutBytes != 0 {
-		base.MaxStdoutBytes = overrides.MaxStdoutBytes
-	}
-	if overrides.MaxStderrBytes != 0 {
-		base.MaxStderrBytes = overrides.MaxStderrBytes
-	}
-	if overrides.MaxFileBytes != 0 {
-		base.MaxFileBytes = overrides.MaxFileBytes
-	}
-	return base
+func mergeLimits(base, overrides limits.Limits) limits.Limits {
+	return limits.Merge(base, overrides)
 }
 
 func defaultName(name string) string {

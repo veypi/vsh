@@ -2,13 +2,15 @@ package nodejs
 
 import (
 	"context"
+	stdfs "io/fs"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	gbruntime "github.com/veypi/vsh"
-	"github.com/veypi/vsh/policy"
+	gbfs "github.com/veypi/vsh/fs"
 	"github.com/veypi/vsh/trace"
 )
 
@@ -160,24 +162,48 @@ func TestNodeJSRejectsDirectoryModules(t *testing.T) {
 	}
 }
 
-func TestNodeJSFileSystemUsesSandboxPolicyAndTraces(t *testing.T) {
+// denyReadFileSystem is a controlled filesystem used to drive the "denied"
+// branch of the nodejs fs module without relying on any vsh-level
+// authorization: reads of deniedPath fail with fs.ErrPermission.
+type denyReadFileSystem struct {
+	gbfs.FileSystem
+	deniedPath string
+}
+
+func (f *denyReadFileSystem) Open(ctx context.Context, name string) (gbfs.File, error) {
+	if gbfs.Clean(name) == f.deniedPath {
+		return nil, &os.PathError{Op: "open", Path: name, Err: stdfs.ErrPermission}
+	}
+	return f.FileSystem.Open(ctx, name)
+}
+
+func (f *denyReadFileSystem) OpenFile(ctx context.Context, name string, flag int, perm stdfs.FileMode) (gbfs.File, error) {
+	if gbfs.Clean(name) == f.deniedPath && flag&(os.O_WRONLY|os.O_RDWR) == 0 {
+		return nil, &os.PathError{Op: "open", Path: name, Err: stdfs.ErrPermission}
+	}
+	return f.FileSystem.OpenFile(ctx, name, flag, perm)
+}
+
+func TestNodeJSFileSystemUsesInjectedFilesystemAndTraces(t *testing.T) {
 	t.Parallel()
 
 	registry := newNodeRegistry(t)
 	rt, err := gbruntime.New(gbruntime.WithConfig(&gbruntime.Config{
 		Registry: registry,
 		Tracing:  gbruntime.TraceConfig{Mode: gbruntime.TraceRaw},
-		Policy: policy.NewStatic(&policy.Config{
-			AllowedCommands: []string{"nodejs"},
-			ReadRoots:       []string{"/allowed", "/tmp", "/usr/bin", "/bin", "/home/agent"},
-			WriteRoots:      []string{"/tmp", "/usr/bin", "/bin", "/home/agent"},
-			Limits: policy.Limits{
-				MaxStdoutBytes: 1 << 20,
-				MaxStderrBytes: 1 << 20,
-				MaxFileBytes:   8 << 20,
-			},
-			SymlinkMode: policy.SymlinkDeny,
-		}),
+		Limits: gbruntime.Limits{
+			MaxStdoutBytes: 1 << 20,
+			MaxStderrBytes: 1 << 20,
+			MaxFileBytes:   8 << 20,
+		},
+		FileSystem: gbruntime.FileSystemConfig{
+			Factory: gbfs.FactoryFunc(func(context.Context) (gbfs.FileSystem, error) {
+				return &denyReadFileSystem{
+					FileSystem: gbfs.NewMemory(),
+					deniedPath: "/denied.txt",
+				}, nil
+			}),
+		},
 	}))
 	if err != nil {
 		t.Fatalf("runtime.New() error = %v", err)
@@ -210,11 +236,8 @@ func TestNodeJSFileSystemUsesSandboxPolicyAndTraces(t *testing.T) {
 	if denied.ExitCode == 0 {
 		t.Fatalf("denied ExitCode = %d, want non-zero", denied.ExitCode)
 	}
-	if !strings.Contains(denied.Stderr, `outside allowed roots`) {
-		t.Fatalf("denied stderr = %q, want sandbox denial", denied.Stderr)
-	}
-	if !hasPolicyPath(denied.Events, "/denied.txt") {
-		t.Fatalf("denied events missing policy path: %#v", denied.Events)
+	if !strings.Contains(denied.Stderr, "permission denied") {
+		t.Fatalf("denied stderr = %q, want permission denial", denied.Stderr)
 	}
 }
 
@@ -260,19 +283,6 @@ func hasFileAccess(events []trace.Event, action, name string) bool {
 			continue
 		}
 		if event.File.Action == action && event.File.Path == name {
-			return true
-		}
-	}
-	return false
-}
-
-func hasPolicyPath(events []trace.Event, name string) bool {
-	for i := range events {
-		event := &events[i]
-		if event.Kind != trace.EventPolicyDenied || event.Policy == nil {
-			continue
-		}
-		if event.Policy.Path == name {
 			return true
 		}
 	}

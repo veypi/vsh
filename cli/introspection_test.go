@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/veypi/vsh"
-	"github.com/veypi/vsh/policy"
 )
 
 func TestRunFileScriptSetsScriptPathIntrospection(t *testing.T) {
@@ -286,13 +285,9 @@ func TestRunFileScriptCopyScriptHonorsMaxFileBytes(t *testing.T) {
 	exitCode, stdout, stderr, err := runCLIWithConfig(t, Config{
 		Name: "vsh",
 		BaseOptions: []vsh.Option{
-			vsh.WithPolicy(policy.NewStatic(&policy.Config{
-				ReadRoots:  []string{"/"},
-				WriteRoots: []string{"/"},
-				Limits: policy.Limits{
-					MaxFileBytes: 3,
-				},
-			})),
+			vsh.WithLimits(vsh.Limits{
+				MaxFileBytes: 3,
+			}),
 		},
 	}, []string{"--copy-script", scriptPath}, "")
 	if err == nil {

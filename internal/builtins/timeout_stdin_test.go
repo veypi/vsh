@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/veypi/vsh/policy"
+	"github.com/veypi/vsh/limits"
 )
 
 type endlessClosableReader struct {
@@ -56,13 +56,9 @@ func assertTimedSplit(t *testing.T, stdin io.Reader) {
 	t.Helper()
 
 	rt := newRuntime(t, &Config{
-		Policy: policy.NewStatic(&policy.Config{
-			ReadRoots:  []string{"/"},
-			WriteRoots: []string{"/"},
-			Limits: policy.Limits{
-				MaxFileBytes: 1 << 30,
-			},
-		}),
+		Limits: limits.Limits{
+			MaxFileBytes: 1 << 30,
+		},
 	})
 
 	result, err := rt.Run(context.Background(), &ExecutionRequest{

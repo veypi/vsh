@@ -88,7 +88,7 @@ func TestCurlStreamsStdoutBody(t *testing.T) {
 
 	payload := strings.Repeat("data: event\n\n", 500)
 	client := &streamingStubClient{payload: payload}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -sN https://api.example.com/events\n")
 	if result.ExitCode != 0 {
@@ -110,7 +110,7 @@ func TestCurlRetryOnRetryableStatus(t *testing.T) {
 		{status: http.StatusServiceUnavailable, payload: "busy"},
 		{status: http.StatusOK, payload: "ok"},
 	}}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -s --retry 2 --retry-delay 1 https://api.example.com/data\n")
 	if result.ExitCode != 0 {
@@ -134,7 +134,7 @@ func TestCurlRetryStopsAfterBodyBytes(t *testing.T) {
 		beforeErrPayload: "partial",
 		err:              context.DeadlineExceeded,
 	}}}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -s --retry 3 --retry-delay 1 https://api.example.com/data\n")
 	if result.ExitCode == 0 {
@@ -149,7 +149,7 @@ func TestCurlRetryStopsAfterBodyBytes(t *testing.T) {
 func TestCurlVersionFlag(t *testing.T) {
 	t.Parallel()
 
-	session := newSession(t, &Config{NetworkClient: &curlStubClient{}})
+	session := newCurlSession(t, &curlStubClient{})
 	result := mustExecSession(t, session, "curl -V\n")
 	if result.ExitCode != 0 {
 		t.Fatalf("ExitCode = %d, want 0; stderr=%q", result.ExitCode, result.Stderr)
@@ -170,7 +170,7 @@ func TestCurlCompatibilityFlagsAccepted(t *testing.T) {
 	t.Parallel()
 
 	client := &streamingStubClient{payload: "ok"}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session,
 		"curl -sN -g --compressed --http1.1 --http2 --http3 -# --no-buffer https://api.example.com/data\n",
@@ -189,7 +189,7 @@ func TestCurlOutputToDevNull(t *testing.T) {
 	t.Parallel()
 
 	client := &streamingStubClient{payload: "ignored"}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -s -o /dev/null -w '%{http_code}' https://api.example.com/data\n")
 	if result.ExitCode != 0 {
@@ -205,7 +205,7 @@ func TestCurlDumpHeaderWritesFile(t *testing.T) {
 	t.Parallel()
 
 	client := &streamingStubClient{payload: "body", headers: map[string]string{"Content-Type": "text/plain"}}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -s -D /tmp/headers.txt https://api.example.com/data\n")
 	if result.ExitCode != 0 {
@@ -225,7 +225,7 @@ func TestCurlInsecureSetsRequestFlag(t *testing.T) {
 	t.Parallel()
 
 	client := &curlStubClient{}
-	session := newSession(t, &Config{NetworkClient: client})
+	session := newCurlSession(t, client)
 
 	result := mustExecSession(t, session, "curl -sk https://api.example.com/data\n")
 	if result.ExitCode != 0 {

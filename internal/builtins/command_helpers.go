@@ -8,7 +8,6 @@ import (
 	"maps"
 
 	gbfs "github.com/veypi/vsh/fs"
-	"github.com/veypi/vsh/policy"
 )
 
 func exitf(inv *Invocation, code int, format string, args ...any) error {
@@ -20,7 +19,7 @@ func commandUsageError(inv *Invocation, name, format string, args ...any) error 
 }
 
 func exitCodeForError(err error) int {
-	if policy.IsDenied(err) {
+	if errors.Is(err, stdfs.ErrPermission) {
 		return 126
 	}
 	return 1
@@ -123,17 +122,11 @@ func walkCtxErr(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// acquireWalk 在进入一次递归走查前应用嵌入方的 WalkPolicy：被拒绝的根直接
-// 报错（一个文件都不扫），并发名额由 Gate 发放。返回的 release 必须调用。
+// acquireWalk 在进入一次递归走查前应用嵌入方的 WalkPolicy：并发名额由 Gate
+// 发放。返回的 release 必须调用。
 func acquireWalk(ctx context.Context, inv *Invocation, command, root string) (func(), error) {
 	noop := func() {}
-	if inv == nil || inv.WalkPolicy == nil {
-		return noop, nil
-	}
-	if inv.WalkPolicy.Denies(root) {
-		return nil, exitf(inv, 2, "%s: refusing to walk %s: too broad for this host; narrow the path", command, root)
-	}
-	if inv.WalkPolicy.Gate == nil {
+	if inv == nil || inv.WalkPolicy == nil || inv.WalkPolicy.Gate == nil {
 		return noop, nil
 	}
 	release, err := inv.WalkPolicy.Gate(ctx)
