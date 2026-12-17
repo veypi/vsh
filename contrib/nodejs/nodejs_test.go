@@ -217,6 +217,11 @@ func TestNodeJSFileSystemUsesInjectedFilesystemAndTraces(t *testing.T) {
 	writeSessionFile(t, session, "/allowed/input.txt", []byte("ok\n"))
 	writeSessionFile(t, session, "/denied.txt", []byte("secret\n"))
 
+	// 会话默认工作目录（/home/agent）在注入的内存 FS 里不存在，先建出来，否则 Exec 在 chdir 阶段就失败。
+	if err := session.FileSystem().MkdirAll(context.Background(), "/home/agent", 0o755); err != nil {
+		t.Fatalf("MkdirAll(/home/agent) error = %v", err)
+	}
+
 	allowed := mustExecNodeSession(t, session, ""+
 		"nodejs -e \"const fs = require('fs'); fs.writeFileSync('/tmp/out.txt', fs.readFileSync('/allowed/input.txt', 'utf8')); console.log(fs.readFileSync('/tmp/out.txt', 'utf8'))\"\n")
 	if allowed.ExitCode != 0 {
