@@ -3,11 +3,13 @@
 本仓版本从 0.1.0 开始记录（0.1.0 之前的代码基础与归属见 README「来源与署名」）。
 版本号见 [VERSION](VERSION)，遵循 SemVer：破坏性变更进位 minor。
 
-## 未发布
+## 0.4.0 — 2026-12-17
 
 - **vsh 去授权化（破坏性，2026-12-17）**：vsh 只做 Shell 执行器，不再包含任何文件/命令/网络授权。①删除 `policy` 包（`Policy` / `NewStatic` / `CheckPath` / `IsDenied` / `SymlinkMode`）；执行预算拆为独立 `limits` 包（`vsh.Limits` = `limits.Limits`）。②`Config` 删除 `Policy` / `LimitOverrides` / `Network` / `NetworkClient`，选项 `WithPolicy` / `WithLimitOverrides` / `WithHTTPAccess` / `WithNetwork` / `WithNetworkClient` 删除，限额改用 `WithLimits`。③curl 不再隐式注册：`vsh.NewCurl(client network.Client)` 由调用方显式注册进命令表，网络能力属于该命令实例；`Invocation.Fetch` / `InvocationOptions.Network` 删除。④`CommandFS` 只做 cwd 解析、FS 调用、trace 与错误传递，`StatQuiet` 删除；FS 错误经 `ExitError` 透传并带 stderr 诊断（拒绝与失败不静默，`fs.ErrPermission` → 126）。⑤命令调度不再有 `AllowExec`；shell 语言内建（`printf` / `echo` 等）不再过命令准入。⑥`trace.EventPolicyDenied` / `PolicyEvent` 删除；`commands.WalkPolicy` 只剩并发 `Gate`（`DeniedRoots` 删除）。⑦process substitution 改用执行期虚拟端点。调用方（aic / aic-pod）负责带规则 FS、命令 decorator 与 NetClient。回归：全仓 `go test -count=1 ./...`、`-race`（根 / `commands` / `internal/shell` / `internal/builtins`）、`go vet`、`gofmt`、Windows/Linux 交叉编译通过。
 
 - **新增 `bench/` 独立能力基准 module（2026-12-17）**：实现公开 API 的完整 P0，含 parse / expand / session / memory+trie+mountable fs / command / policy 共 70 个叶子用例、确定性有序 fixture、公开 clone factory、计时前后完整校验与计时内轻量护栏。`vsh-bench` 输出带环境指纹和原始样本的 JSON + Markdown，支持 workload / schema / environment 匹配后的非阻断 compare；失败与 skip 留原因，失败样本不参与对比。根模块 `benchmarks_test.go` / `bench_helpers_test.go` 已删除，FS 的 16 个同规格重复子用例已迁入；lazy file、hard link、parallel open、真实 host traversal 与 200 文件 Bootstrap 等不同 workload 保留。P1 已补齐 output/ANSI/interactive/Unix server、注入与 loopback network、Runtime/Session 并发及 host-backed/overlay/readwrite 矩阵；新增 16 个 stack 用例，以同一脚本和确定性物理目录 fixture 对比 4 条只读流水线的 Bash+物理、vsh+物理、vsh+虚拟与 vsh+混合执行栈，总计 116 个用例（policy 组 6 例已随 vsh 去授权化删除）。物理命令仅通过 bench 私有 adapter 显式注册，混合栈仅 `wc` 使用虚拟命令；报告记录 Bash/物理工具指纹和同次 vs Bash 延迟比，历史 compare 口径不变。host fixture 每轮换树并清理，后端构造支持性纳入 preflight，Unix socket 使用短路径规避完整 benchmark 名长度限制。可选 contrib 与正式基线仍待实施。回归：`bench/` 单元测试、vet、race、116 用例标准入口与双跑 compare、Windows/Linux 交叉编译，根包和 FS 包测试及保留 benchmark 复验。
+
+- **contrib/nodejs 测试修复（2026-12-17）**：去授权化后新增的注入内存 FS 用例没有建默认工作目录（`/home/agent`），`Session.Exec` 在 chdir 阶段就失败；现在先 `MkdirAll` 再执行。`TestNodeJSShebangViaEnvWorks`（脚本无执行位 → 126）在 v0.3.8 已同样失败，本次未改动；`contrib/jq` 的 `TestJQSupportsColorAndMonochromeOutput`（v0.3.8 起非交互输出默认剥离 ANSI）与 `TestJQSupportsStreamErrorsMode`（gojq 报错文案）在 v0.3.8 已失败，本次未改动。
 
 ## 0.3.8 — 2026-12-11
 
