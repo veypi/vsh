@@ -64,3 +64,8 @@ Read the relevant `docs/reference/spec.md` sections before editing code, and upd
 
 ## Commits & PRs
 Use short, imperative subjects scoped to one change (e.g., `runtime: normalize command-not-found errors`). PRs should explain user-visible behavior, note any SPEC updates, include trace/CLI output when changing execution behavior, and only be submitted after the build, applicable tests and `go vet ./...` pass.
+
+## Branching & Release
+- `main` is the trunk (stable line); `dev` is the development branch. Day-to-day work happens on `dev`; `main` takes no direct commits.
+- Release flow: get the build, tests and `go vet ./...` green on `dev` → update the CHANGELOG version section and affected docs → commit and push `dev` → merge `dev` into `main` → tag the release on `main` and publish it (version lives in `internal/vshversion/vshversion.go`) → switch back to `dev`.
+- Never force-push or delete `main` / `dev`; a published tag is never rewritten.
