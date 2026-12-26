@@ -4,7 +4,7 @@ Notes for AI agents and contributors working **in this repository**. The user-fa
 overview is [README.md](README.md) (Chinese) / [README.en.md](README.en.md) (English).
 
 ## Project Overview
-`vsh` is a Go module for a deterministic, embeddable virtual-shell runtime. It owns script parsing, command resolution, uniform command admission and virtual runtime resources; it does not provide an OS/process sandbox. Optional heavyweight commands live in separate modules under `contrib/` (`awk`, `htmltomarkdown`, `jq`, `sqlite3`, `yq`, plus the experimental `nodejs` and the `extras` umbrella). Read `docs/reference/spec.md` before changing runtime or command-policy boundaries.
+`vsh` is a Go module for a deterministic, embeddable virtual-shell runtime. It owns script parsing, command resolution and virtual runtime resources; it does not perform command admission or provide an OS/process sandbox. Optional heavyweight commands live in separate modules under `contrib/` (`awk`, `htmltomarkdown`, `jq`, `sqlite3`, `yq`, plus the experimental `nodejs` and the `extras` umbrella). Read `docs/reference/spec.md` before changing runtime or command-policy boundaries.
 
 ## Build & Test
 Use Go 1.26+. 本仓不含上游的 Makefile、Nix flake 与 oracle 下载脚本。From this module run:
@@ -21,7 +21,7 @@ Before submitting or updating a PR, run `go vet ./...` and fix reported issues. 
 
 ## Key Project Rules
 - Unknown commands must never fall through to the host OS.
-- Every resolved command uses the same `exec_policy` admission point before its implementation runs. Do not add separate admission paths for builtins, registered commands or external-program adapters.
+- vsh has no admission gate: every resolved command uses the same command interface. Caller-provided command implementations or decorators own admission; do not add a vsh-side policy path for builtins, registered commands or external-program adapters.
 - Command implementations hide their own execution details and implementation-specific policies; the shell runtime does not branch on those details.
 - vsh provides a virtual shell, not an OS sandbox. Do not claim that its in-process filesystem, network or resource controls isolate a native child process.
 - Match the registry pattern in `commands/` when adding new built-in commands.
